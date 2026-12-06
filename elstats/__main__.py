@@ -8,7 +8,7 @@
     python -m elstats report --round 14         # round web page from the local tables (no network)
     python -m elstats report --all              # every complete round of the season
     python -m elstats pages                     # standings, player and team stats pages for every season on disk
-    python -m elstats college sync              # NCAA Division I: the last 3 full seasons from ESPN (see college.py)
+    python -m elstats college sync              # NCAA Division I: the last 3 full seasons + the current one, from ESPN
     python -m elstats college pages             # the college section of the site, site/college/
 """
 from __future__ import annotations
@@ -53,7 +53,7 @@ def main(argv: list[str] | None = None) -> int:
     p = sub.add_parser("college", help="NCAA men's Division I basketball from ESPN (see elstats/college.py)")
     p.add_argument("action", choices=["sync", "fetch", "build", "pages"])
     p.add_argument("--seasons", nargs="*", help="start years or codes (2024 or C2024 = 2024-25); "
-                                                "default: the last 3 full seasons (pages: every season on disk)")
+                                                "default: the last 3 full seasons and the current one (pages: every season on disk)")
     p.add_argument("--workers", type=int, default=4)
     p.add_argument("--force", action="store_true", help="re-download even if cached")
     ap.add_argument("-v", "--verbose", action="store_true")
@@ -116,7 +116,7 @@ def _college(args) -> int:
         for path in CS.build(seasons):
             print(f"Wrote {path}")
         return 0
-    seasons = [C.season_code(x) for x in args.seasons] if args.seasons else C.last_full_seasons()
+    seasons = [C.season_code(x) for x in args.seasons] if args.seasons else C.default_seasons()
     report, failed = [], 0
     for s in seasons:
         row = {"season": s}

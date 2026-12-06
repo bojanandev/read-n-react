@@ -7,7 +7,8 @@ so ``advanced.py`` computes possessions, ratings and four factors for college ga
     team_season  one row per Division I team: record, raw and opponent-adjusted ratings, four factors
     player_season  one row per player per team: totals, averages and advanced rates for the season
 
-Season codes are ``C<start year>``: ``C2024`` is 2024-25 (ESPN calls it season 2025).
+Season codes are ``C<start year>``: ``C2024`` is 2024-25 (ESPN calls it season 2025). By default the last
+three full seasons and the current one are kept; the current one is refreshed daily (.github/workflows/college.yml).
 
 Layout on disk::
 
@@ -28,7 +29,7 @@ import os
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 import numpy as np
@@ -82,6 +83,19 @@ def last_full_seasons(n: int = 3, today: date | None = None) -> list[str]:
     today = today or datetime.now(timezone.utc).date()
     last_start = today.year - 1 if today.month >= 5 else today.year - 2
     return [f"C{y}" for y in range(last_start - n + 1, last_start + 1)]
+
+
+def current_season(today: date | None = None) -> str:
+    """The season under way (or the one just finished, until October): it starts in early November."""
+    today = today or datetime.now(timezone.utc).date()
+    return f"C{today.year if today.month >= 10 else today.year - 1}"
+
+
+def default_seasons(today: date | None = None) -> list[str]:
+    """The last 3 full seasons plus the current one."""
+    out = last_full_seasons(3, today)
+    cur = current_season(today)
+    return out + [cur] if cur not in out else out
 
 
 def raw_dir(season: str) -> Path:
@@ -422,8 +436,9 @@ def fetch_season(client: Client, season: str, workers: int = 4, force: bool = Fa
     _write_json(rdir / "standings.json", client.standings(espn_year(season)))
     days = season_days(client, season)
     day_dir = rdir / "days"
-    todo_days = [d for d in days if force or not (day_dir / f"{d}.json").exists()
-                 or d >= (datetime.now(timezone.utc).date().replace(day=1)).strftime("%Y%m%d")]
+    # the last few days again, in case a late game or a score correction came in after the last run
+    recent = (datetime.now(timezone.utc).date() - timedelta(days=3)).strftime("%Y%m%d")
+    todo_days = [d for d in days if force or d >= recent or not (day_dir / f"{d}.json").exists()]
     log.info("%s: %d game days, %d to fetch", season, len(days), len(todo_days))
 
     def day_job(d):

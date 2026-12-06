@@ -54,6 +54,8 @@ def test_zone_and_phase():
 def test_seasons():
     assert C.last_full_seasons(3, date(2026, 12, 6)) == ["C2023", "C2024", "C2025"]
     assert C.last_full_seasons(1, date(2026, 3, 1)) == ["C2024"]
+    assert C.default_seasons(date(2026, 12, 6)) == ["C2023", "C2024", "C2025", "C2026"]
+    assert C.default_seasons(date(2026, 6, 1)) == ["C2023", "C2024", "C2025"]
     assert C.espn_year("C2024") == 2025
     assert C.season_label("C2024") == "2024-25"
     assert C.season_code("2024") == "C2024"

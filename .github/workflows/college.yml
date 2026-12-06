@@ -2,13 +2,16 @@
 # and the college pages in site/college/, and commits them to the branch it runs on.
 # Run it from the Actions tab ("College basketball data" > Run workflow). Each season runs in its own job;
 # a season takes about 25 minutes the first time (about 6,000 games), a few minutes once cached.
+# Daily it picks up the current season's new games.
 name: College basketball data
 
 on:
+  schedule:
+    - cron: "30 23 * * *"  # daily, after the EuroLeague refresh: new games of the current season (past ones are cached)
   workflow_dispatch:
     inputs:
       seasons:
-        description: "Start years, space separated (2024 = 2024-25). Empty: the last 3 full seasons."
+        description: "Start years, space separated (2024 = 2024-25). Empty: the last 3 full seasons and the current one."
         required: false
         default: ""
   push:  # on a feature branch, editing this file runs it, so a pull request can carry the data
@@ -41,7 +44,7 @@ jobs:
           import json, os
           from elstats import college as C
           spec = os.environ.get("SEASONS", "").split()
-          print("list=" + json.dumps([C.season_code(x) for x in spec] or C.last_full_seasons()))
+          print("list=" + json.dumps([C.season_code(x) for x in spec] or C.default_seasons()))
           PY
 
   fetch:
