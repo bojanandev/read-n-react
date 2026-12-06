@@ -279,6 +279,10 @@
       $('caption').textContent = who + ': ' + n.toLocaleString() + ' field-goal attempts with a location, '
         + (n ? (100 * made / n).toFixed(1) : '–') + '% made. ' + (state.view === 'zones'
         ? 'Colour: FG% against the Division I average in the zone.' : 'Filled: made, ring: missed.');
+      if (T.fga && T.located < 0.9 * T.fga) {
+        $('caption').textContent += ' ESPN has shot locations for ' + (100 * T.located / T.fga).toFixed(0)
+          + '% of ' + T.short + '\u2019s attempts this season (only some games are charted), so this is a sample.';
+      }
       drawCourt(list, z, n);
       zoneTable(z, n);
     }

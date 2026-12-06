@@ -1,7 +1,7 @@
 # NCAA men's college basketball (Division I) from ESPN: fetches the seasons, builds the tables in data/college/
 # and the college pages in site/college/, and commits them to the branch it runs on.
 # Run it from the Actions tab ("College basketball data" > Run workflow). Each season runs in its own job;
-# a season takes about 25 minutes the first time (about 6,000 games), seconds once cached.
+# a season takes about 25 minutes the first time (about 6,000 games), a few minutes once cached.
 name: College basketball data
 
 on:

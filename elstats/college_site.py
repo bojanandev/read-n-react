@@ -299,6 +299,8 @@ def team_files(season: str) -> dict[str, dict]:
     games = C.load("games", season)
     ps = C.load("player_season", season)
     shots = C.load("shots", season)
+    located = shots.groupby("team_code")["x"].agg(lambda v: v.notna().sum()).to_dict()
+    attempts = shots.groupby("team_code").size().to_dict()
     shots = shots[shots["x"].notna() & shots["y"].notna()]
     tb = C.load("team_boxscores", season)[["game_code", "team_code", "opp_code"]]
     shots = shots.merge(tb, on=["game_code", "team_code"], how="left")
@@ -342,6 +344,7 @@ def team_files(season: str) -> dict[str, dict]:
                                          "ft_rate", "opp_ft_rate", "fg3a_rate")},
             "rank": {"adj_net": int(r["adj_rank"])} | {c: int(v[t]) for c, v in ranks.items()},
             "players": players, "games": glog, "league": league,
+            "fga": int(attempts.get(t, 0)), "located": int(located.get(t, 0)),
             "shots": pack_shots(own, pidx), "allowed": pack_shots(allowed, {}),
         }
     return out
