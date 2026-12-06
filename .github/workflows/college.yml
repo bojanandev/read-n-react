@@ -1,0 +1,110 @@
+# NCAA men's college basketball (Division I) from ESPN: fetches the seasons, builds the tables in data/college/
+# and the college pages in site/college/, and commits them to the branch it runs on.
+# Run it from the Actions tab ("College basketball data" > Run workflow). Each season runs in its own job;
+# a season takes about 25 minutes the first time (about 6,000 games), a few minutes once cached.
+# Daily it picks up the current season's new games.
+name: College basketball data
+
+on:
+  schedule:
+    - cron: "30 23 * * *"  # daily, after the EuroLeague refresh: new games of the current season (past ones are cached)
+  workflow_dispatch:
+    inputs:
+      seasons:
+        description: "Start years, space separated (2024 = 2024-25). Empty: the last 3 full seasons and the current one."
+        required: false
+        default: ""
+  push:  # on a feature branch, editing this file runs it, so a pull request can carry the data
+    branches-ignore: [main]
+    paths: [".github/workflows/college.yml"]
+
+permissions:
+  contents: write
+  actions: write   # to start the Pages workflow after pushing to main
+
+concurrency:
+  group: college-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  seasons:
+    runs-on: ubuntu-latest
+    outputs:
+      list: ${{ steps.s.outputs.list }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12", cache: pip}
+      - run: pip install -r requirements.txt
+      - id: s
+        env:
+          SEASONS: ${{ github.event.inputs.seasons }}
+        run: |
+          python - <<'PY' >> "$GITHUB_OUTPUT"
+          import json, os
+          from elstats import college as C
+          spec = os.environ.get("SEASONS", "").split()
+          print("list=" + json.dumps([C.season_code(x) for x in spec] or C.default_seasons()))
+          PY
+
+  fetch:
+    needs: seasons
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      matrix:
+        season: ${{ fromJson(needs.seasons.outputs.list) }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12", cache: pip}
+      - run: pip install -r requirements.txt
+      # raw ESPN responses (trimmed) are git-ignored; keep them so a re-run only downloads what's new
+      - uses: actions/cache@v4
+        with:
+          path: data/raw/college/${{ matrix.season }}
+          key: college-raw-${{ matrix.season }}-${{ github.run_id }}
+          restore-keys: college-raw-${{ matrix.season }}-
+      - run: python -m elstats -v college sync --seasons ${{ matrix.season }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: college-${{ matrix.season }}
+          path: data/college/${{ matrix.season }}
+          retention-days: 3
+
+  commit:
+    needs: fetch
+    if: always() && needs.fetch.result != 'cancelled'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12", cache: pip}
+      - run: pip install -r requirements.txt
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: college-*
+          path: dl
+      - name: Put the tables in place
+        run: |
+          for d in dl/college-*; do s="${d#dl/college-}"; rm -rf "data/college/$s"; mkdir -p data/college; cp -r "$d" "data/college/$s"; done
+          ls -la data/college/*
+      - name: Build pages
+        run: python -m elstats college pages && python -m elstats pages
+      - name: Commit and push
+        id: commit
+        run: |
+          git add data/college site
+          if git diff --cached --quiet; then echo "changed=false" >> "$GITHUB_OUTPUT"; exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "College basketball data $(date -u +%Y-%m-%d)"
+          git pull --no-rebase --no-edit origin "${GITHUB_REF_NAME}" || true
+          git push origin "HEAD:${GITHUB_REF_NAME}"
+          echo "changed=true" >> "$GITHUB_OUTPUT"
+      - name: Publish site
+        if: steps.commit.outputs.changed == 'true' && github.ref_name == 'main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run pages.yml --ref main

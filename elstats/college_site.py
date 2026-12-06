@@ -1,0 +1,463 @@
+"""College basketball section of the site: ``site/college/``.
+
+    site/college/index.html                    the latest season's standings
+    site/college/<season>/standings.html       every conference's table, conferences ordered by strength
+    site/college/<season>/teams.html           team stats: adjusted ratings, four factors, filter by conference
+    site/college/<season>/players.html         player stats: sortable, filterable table (data/players.js)
+    site/college/<season>/team.html?t=<id>     one team: ratings, roster, games and shot chart (data/teams/<id>.js);
+                                               without ?t= a list of every team by conference
+    site/assets/college.js                     the player table, team page and shot chart
+
+Season codes are ``C<start year>`` (see college.py). Team ids are ESPN's.
+"""
+from __future__ import annotations
+
+import json
+import logging
+from html import escape
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+
+from . import college as C
+from . import report as R
+from . import site as S
+
+log = logging.getLogger("elstats")
+
+ASSET = Path(__file__).parent / "assets" / "college.js"
+PHASE_LABEL = {"RS": "Reg. season", "CT": "Conf. tourney", "NCAA": "NCAA", "POST": "Postseason"}
+
+
+# --------------------------------------------------------------------------
+# Shared bits
+# --------------------------------------------------------------------------
+def tabs(active: str, up: str, season: str, latest: str) -> str:
+    """College tab bar. ``up`` is the path to site/college/ ("" for its index, "../" for season pages)."""
+    items = [("Standings", f"{up}index.html" if season == latest else f"{up}{season}/standings.html"),
+             ("Team stats", f"{up}{season}/teams.html"),
+             ("Player stats", f"{up}{season}/players.html"),
+             ("Teams", f"{up}{season}/team.html")]
+    links = "".join(f'<a href="{h}"{' aria-current="page"' if t == active else ""}>{t}</a>' for t, h in items)
+    links += f'<a href="{up}../index.html">EuroLeague</a>'
+    return (f'<div class="site-bar"><a class="site-name" href="{up}index.html">College basketball</a>'
+            f'<nav class="tabs" aria-label="Sections">{links}</nav>{R.THEME_SWITCH}</div>')
+
+
+def season_select(season: str, seasons: list[str], page: str, up: str) -> str:
+    opts = "".join(f'<option value="{up}{s}/{page}"{" selected" if s == season else ""}>{C.season_label(s)}</option>'
+                   for s in sorted(seasons, reverse=True))
+    return f'<label>Season <select id="season-pick" onchange="location.href=this.value">{opts}</select></label>'
+
+
+def logo(row, cls: str = "row-logo") -> str:
+    """Light and dark versions of a team logo; the site's CSS shows the one for the theme."""
+    if not isinstance(row.get("logo"), str):
+        return ""
+    return (f'<img class="{cls} crest crest-light" src="{escape(row["logo"])}" alt="" loading="lazy">'
+            f'<img class="{cls} crest crest-dark" src="{escape(row["logo_dark"])}" alt="" loading="lazy">')
+
+
+def page(title: str, body: str, depth: int) -> str:
+    """``depth``: folders below site/ (1 for site/college/, 2 for site/college/<season>/)."""
+    return R.page(title, body, depth=depth)
+
+
+def _f(x, digits=1):
+    return "–" if x is None or (isinstance(x, float) and np.isnan(x)) else f"{x:.{digits}f}"
+
+
+def _pct(x, digits=1):
+    return "–" if x is None or (isinstance(x, float) and np.isnan(x)) else f"{100 * x:.{digits}f}"
+
+
+def _signed(x, digits=1):
+    return "–" if x is None or (isinstance(x, float) and np.isnan(x)) else f"{x:+.{digits}f}".replace("-", "−")
+
+
+FOOT = ("Built from ESPN's college basketball box scores and play-by-play by <code>python -m elstats college sync</code>. "
+        "Ratings are points per 100 possessions. Adjusted ratings account for the strength of each opponent and "
+        "home court (games between Division I teams only); margin = adjusted offence − adjusted defence.")
+
+
+# --------------------------------------------------------------------------
+# Standings
+# --------------------------------------------------------------------------
+def render_standings(season: str, seasons: list[str], up: str) -> str:
+    ts = C.load("team_season", season)
+    latest = seasons[-1]
+    confs = (ts.groupby(["conf_id", "conf_name", "conf_abbr"])["adj_net"].mean().reset_index()
+             .sort_values("adj_net", ascending=False))
+    team_href = f"{season}/team.html" if up == "" else "team.html"
+    toc = "".join(f'<a href="#conf-{escape(str(c.conf_id))}">{escape(_conf_short(c.conf_name))}</a>'
+                  for c in confs.itertuples())
+    blocks = []
+    for c in confs.itertuples():
+        t = ts[ts["conf_id"] == c.conf_id].copy()
+        t["conf_pct"] = t["conf_wins"] / t["conf_games"].where(t["conf_games"] > 0)
+        t = t.sort_values(["conf_pct", "conf_wins", "adj_net"], ascending=[False, False, False])
+        rows = []
+        for i, r in enumerate(t.to_dict("records"), 1):
+            rows.append(
+                f'<tr><td class="num">{i}</td><td><a class="team-cell" href="{team_href}?t={r["team_code"]}">'
+                f'{logo(r)}{escape(r["short_name"] or r["name"])}</a></td>'
+                f'<td class="num">{r["conf_wins"]}–{r["conf_losses"]}</td>'
+                f'<td class="num">{int(r["wins"])}–{int(r["losses"])}</td>'
+                f'<td class="num">{_signed(r["adj_net"])}</td><td class="num">{r["adj_rank"]}</td>'
+                f'<td class="num">{_f(r["adj_ortg"])}</td><td class="num">{_f(r["adj_drtg"])}</td>'
+                f'<td class="num">{_f(r["pace"])}</td></tr>')
+        blocks.append(
+            f'<section id="conf-{escape(str(c.conf_id))}"><h2>{escape(c.conf_name)}</h2>'
+            f'<p class="muted">Average adjusted margin {_signed(c.adj_net)}</p>'
+            '<div class="table-wrap"><table class="sortable"><thead><tr><th class="num">#</th><th>Team</th>'
+            '<th class="num">Conf</th><th class="num">Overall</th><th class="num" title="Adjusted margin per 100 '
+            'possessions">Adj margin</th><th class="num">Rank</th><th class="num">Adj Off</th>'
+            '<th class="num">Adj Def</th><th class="num">Pace</th></tr></thead>'
+            f'<tbody>{"".join(rows)}</tbody></table></div></section>')
+    n_games = len(C.load("games", season))
+    sel = season_select(season, seasons, "standings.html", up if up else "")
+    body = f"""
+{tabs("Standings", up=up, season=season, latest=latest)}
+<header class="page-head">
+  <h1>College basketball {C.season_label(season)} standings</h1>
+  <p class="meta">NCAA Division I men · {len(ts)} teams in {len(confs)} conferences · {n_games:,} games.
+  Conference record is regular-season conference games; conferences are ordered by their teams' average
+  adjusted margin.</p>
+</header>
+<main>
+<div class="controls">{sel}</div>
+<nav class="toc" aria-label="Conferences">{toc}</nav>
+{"".join(blocks)}
+</main>
+<footer><p>{FOOT}</p></footer>"""
+    return page(f"College basketball {C.season_label(season)} standings", body, depth=1 if up == "" else 2)
+
+
+def _conf_short(name: str) -> str:
+    for a, b in (("Conference", ""), ("Athletic Association", "Athletic"), ("Atlantic Coast", "ACC"),
+                 ("Southeastern", "SEC")):
+        name = name.replace(a, b)
+    return name.strip()
+
+
+# --------------------------------------------------------------------------
+# Team stats
+# --------------------------------------------------------------------------
+TEAM_COLS = [
+    # header, column, format, tooltip
+    ("Adj margin", "adj_net", "signed", "Adjusted offence minus adjusted defence, per 100 possessions"),
+    ("Adj Off", "adj_ortg", "f", "Points scored per 100 possessions, adjusted for opponents and venue"),
+    ("Adj Def", "adj_drtg", "f", "Points allowed per 100 possessions, adjusted (lower is better)"),
+    ("SOS", "sos", "signed", "Strength of schedule: average adjusted margin of the opponents"),
+    ("Pace", "pace", "f", "Possessions per 40 minutes"),
+    ("Off", "ortg", "f", "Points scored per 100 possessions"),
+    ("Def", "drtg", "f", "Points allowed per 100 possessions"),
+    ("eFG%", "efg_pct", "pct", "Effective field goal %: (FGM + 0.5 × 3PM) ÷ FGA"),
+    ("TOV%", "tov_pct", "pct", "Turnovers per possession"),
+    ("OREB%", "oreb_pct", "pct", "Share of own misses rebounded"),
+    ("FT rate", "ft_rate", "pct", "Free-throw attempts per field-goal attempt"),
+    ("Opp eFG%", "opp_efg_pct", "pct", "Opponents' effective field goal %"),
+    ("Opp TOV%", "opp_tov_pct", "pct", "Opponents' turnovers per possession"),
+    ("DREB%", "dreb_pct", "pct", "Share of opponents' misses rebounded"),
+    ("Opp FT rate", "opp_ft_rate", "pct", "Opponents' free-throw attempts per field-goal attempt"),
+    ("3PA rate", "fg3a_rate", "pct", "Share of field-goal attempts that are threes"),
+    ("3P%", "fg3_pct", "pct", "Three-point %"),
+    ("2P%", "fg2_pct", "pct", "Two-point %"),
+    ("FT%", "ft_pct", "pct", "Free-throw %"),
+]
+
+
+def render_teams(season: str, seasons: list[str]) -> str:
+    ts = C.load("team_season", season)
+    confs = sorted(set(zip(ts["conf_id"], ts["conf_name"])), key=lambda x: x[1])
+    fmt = {"f": _f, "pct": _pct, "signed": _signed}
+    head = "".join(f'<th class="num" title="{escape(tip)}">{escape(h)}</th>' for h, _, _, tip in TEAM_COLS)
+    rows = []
+    for r in ts.to_dict("records"):
+        cells = "".join(f'<td class="num">{fmt[f](r[c])}</td>' for _, c, f, _ in TEAM_COLS)
+        rows.append(f'<tr data-conf="{escape(str(r["conf_id"]))}"><td class="num">{r["adj_rank"]}</td>'
+                    f'<td><a class="team-cell" href="team.html?t={r["team_code"]}">{logo(r)}'
+                    f'{escape(r["short_name"] or r["name"])}</a></td><td>{escape(_conf_short(r["conf_name"]))}</td>'
+                    f'<td class="num">{int(r["wins"])}–{int(r["losses"])}</td>{cells}</tr>')
+    opts = "".join(f'<option value="{escape(str(i))}">{escape(n)}</option>' for i, n in confs)
+    body = f"""
+{tabs("Team stats", up="../", season=season, latest=seasons[-1])}
+<header class="page-head">
+  <h1>College basketball {C.season_label(season)} team stats</h1>
+  <p class="meta">All {len(ts)} Division I teams, every game of the season (postseason included), ranked by adjusted
+  margin. Click a column to sort.</p>
+</header>
+<main>
+<div class="controls">
+  {season_select(season, seasons, "teams.html", "../")}
+  <label>Conference <select id="f-conf"><option value="">All conferences</option>{opts}</select></label>
+  <label>Team <input type="search" id="f-name" placeholder="Name"></label>
+</div>
+<div class="table-wrap"><table class="sortable" id="team-table"><thead><tr><th class="num">Rank</th><th>Team</th>
+<th>Conference</th><th class="num">W–L</th>{head}</tr></thead><tbody>{"".join(rows)}</tbody></table></div>
+</main>
+<footer><p>{FOOT} Four factors: shooting (eFG%), turnovers (TOV%), offensive rebounds (OREB%) and free throws
+(FT rate), for the team and its opponents.</p></footer>
+<script>
+(function () {{
+  var conf = document.getElementById('f-conf'), name = document.getElementById('f-name');
+  function run() {{
+    var c = conf.value, q = name.value.trim().toLowerCase();
+    document.querySelectorAll('#team-table tbody tr').forEach(function (tr) {{
+      tr.hidden = (c && tr.getAttribute('data-conf') !== c) || (q && tr.cells[1].textContent.toLowerCase().indexOf(q) < 0);
+    }});
+  }}
+  conf.addEventListener('change', run); name.addEventListener('input', run);
+}})();
+</script>"""
+    return page(f"College basketball {C.season_label(season)} team stats", body, depth=2)
+
+
+# --------------------------------------------------------------------------
+# Players
+# --------------------------------------------------------------------------
+PLAYER_COLS = ["games", "starts", "minutes_pg", "pts_pg", "reb_pg", "ast_pg", "stl_pg", "blk_pg", "fg_pct",
+               "fg3m", "fg3a", "fg3_pct", "ft_pct", "ts_pct", "efg_pct", "usg_pct", "tov_pct", "pts_per40",
+               "pir_pg", "plus_minus_pg", "pts", "reb", "ast", "minutes"]
+
+
+def players_data(season: str) -> dict:
+    ps = C.load("player_season", season)
+    ts = C.load("team_season", season)[["team_code", "short_name", "conf_id", "conf_name"]]
+    ps = ps.merge(ts, on="team_code", how="inner", suffixes=("", "_t"))  # Division I teams only
+    ps = ps[ps["minutes"] > 0].sort_values("pts", ascending=False)
+    teams = sorted(set(ps["team_code"]), key=lambda t: ts.set_index("team_code").loc[t, "short_name"])
+    tidx = {t: i for i, t in enumerate(teams)}
+    tinfo = ts.set_index("team_code")
+    confs = sorted(set(ps["conf_id"]), key=lambda c: ts[ts.conf_id == c]["conf_name"].iloc[0])
+    cidx = {c: i for i, c in enumerate(confs)}
+    rows = []
+    for r in ps.to_dict("records"):
+        vals = []
+        for c in PLAYER_COLS:
+            v = r.get(c)
+            if v is None or (isinstance(v, float) and np.isnan(v)):
+                vals.append(None)
+            elif c.endswith("_pct") and c not in ("usg_pct", "tov_pct"):
+                vals.append(round(100 * float(v), 1))
+            else:
+                vals.append(round(float(v), 1))
+        rows.append([r["player_id"], r["player_name"], tidx[r["team_code"]], r.get("position") or ""] + vals)
+    return {"season": season, "label": C.season_label(season), "cols": PLAYER_COLS, "rows": rows,
+            "teams": [[t, tinfo.loc[t, "short_name"], cidx[tinfo.loc[t, "conf_id"]]] for t in teams],
+            "confs": [_conf_short(ts[ts.conf_id == c]["conf_name"].iloc[0]) for c in confs]}
+
+
+def render_players(season: str, seasons: list[str], data_src: str) -> str:
+    body = f"""
+{tabs("Player stats", up="../", season=season, latest=seasons[-1])}
+<header class="page-head">
+  <h1>College basketball {C.season_label(season)} player stats</h1>
+  <p class="meta">Division I players, the whole season. Click a column to sort; per-game numbers unless noted.</p>
+</header>
+<main id="cb-players">
+<div class="controls">
+  {season_select(season, seasons, "players.html", "../")}
+  <label>Conference <select id="f-conf"><option value="-1">All conferences</option></select></label>
+  <label>Team <select id="f-team"><option value="-1">All teams</option></select></label>
+</div>
+<div class="controls">
+  <label>Min. games <input type="number" id="f-games" min="0" value="10"></label>
+  <label>Min. minutes per game <input type="number" id="f-min" min="0" value="10"></label>
+  <label>Player <input type="search" id="f-name" placeholder="Name"></label>
+  <span class="muted" id="count"></span>
+</div>
+<div class="table-wrap"><table class="tsort" id="player-table"></table></div>
+<div class="controls"><button type="button" class="link-btn" id="more">Show more</button></div>
+<noscript><p>This page needs JavaScript to show the table.</p></noscript>
+</main>
+<footer><p>TS% = points ÷ (2 × (FGA + 0.44 × FTA)). USG% = share of the team's possessions a player uses while on
+the court. TOV% = turnovers per possession used. Eff = points + rebounds + assists + steals + blocks − missed shots
+− turnovers − fouls. +/- is the on-court point margin, from the play-by-play substitutions. {FOOT}</p></footer>
+<script defer src="{data_src}"></script>
+<script defer src="../../assets/college.js"></script>"""
+    return page(f"College basketball {C.season_label(season)} player stats", body, depth=2)
+
+
+# --------------------------------------------------------------------------
+# Team pages
+# --------------------------------------------------------------------------
+B64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
+
+
+def zone_averages(shots: pd.DataFrame) -> dict:
+    s = shots[shots["zone"].notna()]
+    g = s.groupby("zone").agg(fga=("made", "size"), fgm=("made", "sum"))
+    total = g["fga"].sum()
+    return {z: [round(float(g.loc[z, "fgm"] / g.loc[z, "fga"]), 4), round(float(g.loc[z, "fga"] / total), 4)]
+            for z in C.ZONES if z in g.index}
+
+
+def team_files(season: str) -> dict[str, dict]:
+    ts = C.load("team_season", season)
+    games = C.load("games", season)
+    ps = C.load("player_season", season)
+    shots = C.load("shots", season)
+    located = shots.groupby("team_code")["x"].agg(lambda v: v.notna().sum()).to_dict()
+    attempts = shots.groupby("team_code").size().to_dict()
+    shots = shots[shots["x"].notna() & shots["y"].notna()]
+    tb = C.load("team_boxscores", season)[["game_code", "team_code", "opp_code"]]
+    shots = shots.merge(tb, on=["game_code", "team_code"], how="left")
+    league = zone_averages(shots[shots["team_code"].isin(set(ts["team_code"]))])
+    names = dict(zip(games["home_code"], games["home_name"])) | dict(zip(games["away_code"], games["away_name"]))
+    info = ts.set_index("team_code")
+    short = info["short_name"].to_dict()
+    ranks = {c: info[c].rank(ascending=asc, method="min") for c, asc in
+             (("adj_ortg", False), ("adj_drtg", True), ("pace", False), ("sos", False), ("efg_pct", False),
+              ("opp_efg_pct", True), ("tov_pct", True), ("opp_tov_pct", False), ("oreb_pct", False),
+              ("dreb_pct", False), ("ft_rate", False), ("opp_ft_rate", True), ("fg3a_rate", False))}
+    by_team_shots = {t: d for t, d in shots.groupby("team_code")}
+    by_opp_shots = {t: d for t, d in shots.groupby("opp_code")}
+    out = {}
+    for t, r in info.iterrows():
+        roster = ps[ps["team_code"] == t].sort_values("minutes", ascending=False)
+        pidx = {p: i for i, p in enumerate(roster["player_id"])}
+        players = [[p.player_id, p.player_name, p.position or "", int(p.games), int(p.starts), _r(p.minutes_pg),
+                    _r(p.pts_pg), _r(p.reb_pg), _r(p.ast_pg), _r(p.stl_pg), _r(p.blk_pg), _r100(p.fg_pct),
+                    int(p.fg3m), int(p.fg3a), _r100(p.fg3_pct), _r100(p.ft_pct), _r100(p.ts_pct), _r(p.usg_pct),
+                    _r(p.plus_minus_pg)] for p in roster.itertuples()]
+        g = games[(games["home_code"] == t) | (games["away_code"] == t)]
+        glog = []
+        for x in g.itertuples():
+            home = x.home_code == t
+            opp = x.away_code if home else x.home_code
+            us, them = (x.home_score, x.away_score) if home else (x.away_score, x.home_score)
+            glog.append([f"{pd.Timestamp(x.utc_date):%Y-%m-%d}", opp, short.get(opp) or names.get(opp, opp),
+                         "N" if x.is_neutral_venue else ("H" if home else "A"), int(us), int(them),
+                         PHASE_LABEL.get(x.phase, x.phase), x.phase_name if x.phase != "RS" else "",
+                         1 if opp in info.index else 0])
+        own = by_team_shots.get(t, shots.iloc[:0])
+        allowed = by_opp_shots.get(t, shots.iloc[:0])
+        out[t] = {
+            "id": t, "name": r["name"], "short": r["short_name"], "abbr": r["abbr"], "conf": r["conf_name"],
+            "logo": [r["logo"], r["logo_dark"]], "season": season, "label": C.season_label(season),
+            "teams": len(info),
+            "rec": [int(r["wins"]), int(r["losses"]), int(r["conf_wins"]), int(r["conf_losses"])],
+            "rat": {c: _r(r[c]) for c in ("adj_net", "adj_ortg", "adj_drtg", "sos", "pace", "ortg", "drtg")}
+            | {c: _r100(r[c]) for c in ("efg_pct", "opp_efg_pct", "tov_pct", "opp_tov_pct", "oreb_pct", "dreb_pct",
+                                         "ft_rate", "opp_ft_rate", "fg3a_rate")},
+            "rank": {"adj_net": int(r["adj_rank"])} | {c: int(v[t]) for c, v in ranks.items()},
+            "players": players, "games": glog, "league": league,
+            "fga": int(attempts.get(t, 0)), "located": int(located.get(t, 0)),
+            "shots": pack_shots(own, pidx), "allowed": pack_shots(allowed, {}),
+        }
+    return out
+
+
+def _r(x, d=1):
+    return None if x is None or (isinstance(x, float) and np.isnan(x)) else round(float(x), d)
+
+
+def _r100(x):
+    return None if x is None or (isinstance(x, float) and np.isnan(x)) else round(100 * float(x), 1)
+
+
+def pack_shots(s: pd.DataFrame, pidx: dict) -> str:
+    """Four characters per shot: x (feet, 0-63), y (feet from the baseline + 6, 0-63; see college.BASELINE_Y), flags
+    (made + 2 × three + 4 × zone index) and the shooter's index in the roster (63 = not on the roster)."""
+    zi = {z: i for i, z in enumerate(C.ZONES)}
+    out = []
+    for x, y, m, t, z, p in zip(s["x"], s["y"], s["made"], s["shot_type"], s["zone"], s["player_id"]):
+        xi = int(min(63, max(0, round(x))))
+        yi = int(min(63, max(0, round(y - C.BASELINE_Y) + 6)))
+        fl = int(m) + 2 * (t == "3PT") + 4 * zi.get(z, 0)
+        out.append(B64[xi] + B64[yi] + B64[fl] + B64[min(63, pidx.get(p, 63))])
+    return "".join(out)
+
+
+def render_team_page(season: str, seasons: list[str], ts: pd.DataFrame) -> str:
+    """One page for every team: the script reads ?t=<id> and loads data/teams/<id>.js. Without it, a team list."""
+    confs = ts.groupby(["conf_id", "conf_name"])["adj_net"].mean().reset_index().sort_values("conf_name")
+    lists = []
+    for c in confs.itertuples():
+        t = ts[ts["conf_id"] == c.conf_id].sort_values("short_name")
+        items = "".join(f'<li><a class="team-cell" href="?t={r["team_code"]}">{logo(r)}{escape(r["short_name"])}</a></li>'
+                        for r in t.to_dict("records"))
+        lists.append(f'<div><h3>{escape(_conf_short(c.conf_name))}</h3><ul class="team-list">{items}</ul></div>')
+    body = f"""
+{tabs("Teams", up="../", season=season, latest=seasons[-1])}
+<header class="page-head" id="team-head">
+  <h1>College basketball {C.season_label(season)} teams</h1>
+  <p class="meta">Pick a team for its ratings, roster, games and shot chart.</p>
+</header>
+<main id="cb-team">
+<div class="controls">{season_select(season, seasons, "team.html", "../")}</div>
+<div id="team-list" class="team-grid">{"".join(lists)}</div>
+<div id="team-body" hidden>
+  <div class="tiles" id="tiles"></div>
+  <section id="roster"><h2>Players</h2><div class="table-wrap"><table class="tsort" id="roster-table"></table></div></section>
+  <section id="shots"><h2>Shot chart</h2>
+    <div class="controls">
+      <div class="seg" role="group" aria-label="Whose shots" id="side-seg">
+        <button type="button" data-side="off" aria-pressed="true">Shots taken</button>
+        <button type="button" data-side="def" aria-pressed="false">Shots allowed</button>
+      </div>
+      <label id="player-wrap">Player <select id="f-player"><option value="-1">All players</option></select></label>
+      <div class="seg" role="group" aria-label="Chart view" id="view-seg">
+        <button type="button" data-view="zones" aria-pressed="true">Zones</button>
+        <button type="button" data-view="dots" aria-pressed="false">Every shot</button>
+      </div>
+    </div>
+    <div class="court-layout">
+      <figure class="court-fig"><div class="legend" id="legend"></div><div id="court"></div>
+        <figcaption id="caption"></figcaption></figure>
+      <aside class="zone-panel"><h3>By zone</h3><div class="table-wrap"><table id="zone-table"></table></div></aside>
+    </div>
+  </section>
+  <section id="games"><h2>Games</h2><div class="table-wrap"><table class="tsort" id="games-table"></table></div></section>
+</div>
+<noscript><p>This page needs JavaScript to show a team.</p></noscript>
+</main>
+<footer><p>Ranks are among all {len(ts)} Division I teams. Shot zones: rim (within 4 ft of the basket), rest of
+the paint, mid-range, corner threes and above-the-break threes; Division I average is every D-I team's shots in
+that zone. Court drawn to NCAA men's dimensions (three-point line 22 ft 1¾ in). {FOOT}</p></footer>
+<script defer src="../../assets/college.js"></script>"""
+    return page(f"College basketball {C.season_label(season)} teams", body, depth=2)
+
+
+# --------------------------------------------------------------------------
+# Build
+# --------------------------------------------------------------------------
+
+
+def build(seasons: list[str] | None = None, site_dir: Path | None = None) -> list[Path]:
+    site_dir = site_dir or S.SITE_DIR
+    on_disk = C.available_seasons()
+    if not on_disk:
+        log.warning("no college seasons on disk (data/college/)")
+        return []
+    root = site_dir / "college"
+    written = []
+    for season in seasons or on_disk:
+        out = root / season
+        (out / "data" / "teams").mkdir(parents=True, exist_ok=True)
+        ts = C.load("team_season", season)
+        pages = {"standings.html": render_standings(season, on_disk, up="../"),
+                 "teams.html": render_teams(season, on_disk)}
+        pdata = players_data(season)
+        blob = "window.CB_PLAYERS = " + json.dumps(pdata, separators=(",", ":")).replace("</", "<\\/") + ";\n"
+        R.write_data_script("college-" + season, "players", out / "data" / "players.js", blob)
+        pages["players.html"] = render_players(season, on_disk, R.data_src("college-" + season, "players"))
+        pages["team.html"] = render_team_page(season, on_disk, ts)
+        files = team_files(season)
+        old = {p.name for p in (out / "data" / "teams").glob("*.js")}
+        for t, d in files.items():
+            (out / "data" / "teams" / f"{t}.js").write_text(
+                "window.CB_TEAM = " + json.dumps(d, separators=(",", ":")).replace("</", "<\\/") + ";\n")
+            old.discard(f"{t}.js")
+        for name in old:
+            (out / "data" / "teams" / name).unlink()
+        for name, html in pages.items():
+            (out / name).write_text(html)
+            written.append(out / name)
+        log.info("college %s: %d team files", season, len(files))
+    (root / "index.html").write_text(render_standings(on_disk[-1], on_disk, up=""))
+    written.append(root / "index.html")
+    S.write_assets(site_dir)
+    return written

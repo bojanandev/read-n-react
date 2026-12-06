@@ -174,7 +174,7 @@ def write_assets(site_dir: Path) -> None:
         (a / SE.FILE).write_text(SE.index_js())
     except Exception as e:  # no data on disk: the search box finds nothing
         log.warning("search index not written: %s", e)
-    for js in ("teams.js", "standings.js", "players.js", "shots.js", "playercard.js", "lineups.js"):
+    for js in ("teams.js", "standings.js", "players.js", "shots.js", "playercard.js", "lineups.js", "college.js"):
         (a / js).write_text((Path(__file__).parent / "assets" / js).read_text())
     (site_dir / ".nojekyll").write_text("")
 
@@ -393,6 +393,14 @@ svg.chart .halo { paint-order: stroke; stroke: var(--bg); stroke-width: 3px; }
 .tcard-logo { width: 28px; height: 28px; object-fit: contain; flex: none; border-radius: 6px; }
 .row-logo { width: 20px; height: 20px; object-fit: contain; flex: none; border-radius: 4px; }
 .team-cell { display: inline-flex; align-items: center; gap: 6px; }
+/* college basketball team pages (college_site.py) */
+.team-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 4px 20px; }
+.team-grid h3 { margin: 18px 0 4px; font-size: 0.95rem; }
+ul.team-list { list-style: none; padding: 0; margin: 0; }
+ul.team-list li { margin: 2px 0; }
+.team-title { display: flex; align-items: center; gap: 12px; }
+.team-title img { width: 56px; height: 56px; object-fit: contain; }
+.rank { color: var(--ink-2); font-size: 0.8rem; font-weight: 400; }
 /* crests: clubs with a dark-background version swap to it; the rest sit on a light tile in dark mode */
 img.crest-dark { display: none; }
 :root[data-theme="dark"] img.crest-light { display: none; }

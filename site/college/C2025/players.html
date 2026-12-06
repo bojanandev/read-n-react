@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>College basketball 2025-26 player stats</title>
+<script>try{var t=localStorage.getItem('elstats-theme');if(t==='light'||t==='dark')document.documentElement.setAttribute('data-theme',t)}catch(e){}</script>
+<link rel="stylesheet" href="../../assets/site.css?v=95bdcdbc00">
+<script defer src="../../assets/site.js?v=95bdcdbc00"></script>
+</head>
+<body>
+
+<div class="site-bar"><a class="site-name" href="../index.html">College basketball</a><nav class="tabs" aria-label="Sections"><a href="../C2025/standings.html">Standings</a><a href="../C2025/teams.html">Team stats</a><a href="../C2025/players.html" aria-current="page">Player stats</a><a href="../C2025/team.html">Teams</a><a href="../../index.html">EuroLeague</a></nav><button type="button" class="theme-switch" role="switch" aria-checked="false" aria-label="Dark mode" title="Dark mode"><span class="theme-icon" aria-hidden="true">☀</span><span class="theme-track" aria-hidden="true"><span class="theme-knob"></span></span><span class="theme-icon" aria-hidden="true">☾</span></button></div>
+<header class="page-head">
+  <h1>College basketball 2025-26 player stats</h1>
+  <p class="meta">Division I players, the whole season. Click a column to sort; per-game numbers unless noted.</p>
+</header>
+<main id="cb-players">
+<div class="controls">
+  <label>Season <select id="season-pick" onchange="location.href=this.value"><option value="../C2026/players.html">2026-27</option><option value="../C2025/players.html" selected>2025-26</option><option value="../C2024/players.html">2024-25</option><option value="../C2023/players.html">2023-24</option></select></label>
+  <label>Conference <select id="f-conf"><option value="-1">All conferences</option></select></label>
+  <label>Team <select id="f-team"><option value="-1">All teams</option></select></label>
+</div>
+<div class="controls">
+  <label>Min. games <input type="number" id="f-games" min="0" value="10"></label>
+  <label>Min. minutes per game <input type="number" id="f-min" min="0" value="10"></label>
+  <label>Player <input type="search" id="f-name" placeholder="Name"></label>
+  <span class="muted" id="count"></span>
+</div>
+<div class="table-wrap"><table class="tsort" id="player-table"></table></div>
+<div class="controls"><button type="button" class="link-btn" id="more">Show more</button></div>
+<noscript><p>This page needs JavaScript to show the table.</p></noscript>
+</main>
+<footer><p>TS% = points ÷ (2 × (FGA + 0.44 × FTA)). USG% = share of the team's possessions a player uses while on
+the court. TOV% = turnovers per possession used. Eff = points + rebounds + assists + steals + blocks − missed shots
+− turnovers − fouls. +/- is the on-court point margin, from the play-by-play substitutions. Built from ESPN's college basketball box scores and play-by-play by <code>python -m elstats college sync</code>. Ratings are points per 100 possessions. Adjusted ratings account for the strength of each opponent and home court (games between Division I teams only); margin = adjusted offence − adjusted defence.</p></footer>
+<script defer src="data/players.js?v=e2046c2d1f"></script>
+<script defer src="../../assets/college.js?v=95bdcdbc00"></script>
+<div id="tip" role="tooltip" hidden></div>
+</body>
+</html>

@@ -8,6 +8,8 @@
     python -m elstats report --round 14         # round web page from the local tables (no network)
     python -m elstats report --all              # every complete round of the season
     python -m elstats pages                     # standings, player and team stats pages for every season on disk
+    python -m elstats college sync              # NCAA Division I: the last 3 full seasons + the current one, from ESPN
+    python -m elstats college pages             # the college section of the site, site/college/
 """
 from __future__ import annotations
 
@@ -48,11 +50,19 @@ def main(argv: list[str] | None = None) -> int:
     p = sub.add_parser("pages", aliases=["teams"],
                        help="write standings, player and team stats pages into site/ (default: every season on disk)")
     p.add_argument("--season", nargs="*", help="season codes or years")
+    p = sub.add_parser("college", help="NCAA men's Division I basketball from ESPN (see elstats/college.py)")
+    p.add_argument("action", choices=["sync", "fetch", "build", "pages"])
+    p.add_argument("--seasons", nargs="*", help="start years or codes (2024 or C2024 = 2024-25); "
+                                                "default: the last 3 full seasons and the current one (pages: every season on disk)")
+    p.add_argument("--workers", type=int, default=4)
+    p.add_argument("--force", action="store_true", help="re-download even if cached")
     ap.add_argument("-v", "--verbose", action="store_true")
     args = ap.parse_args(argv)
 
     logging.basicConfig(level=logging.INFO if args.verbose else logging.WARNING,
                         format="%(levelname)s %(message)s")
+    if args.cmd == "college":
+        return _college(args)
     if args.cmd == "report":
         season = _season_code(args.season) if args.season else R.available_seasons()[-1]
         rounds = R.complete_rounds(season) if args.all else (args.round or [R.latest_complete_round(season)])
@@ -96,6 +106,30 @@ def main(argv: list[str] | None = None) -> int:
     json.dump(report, sys.stdout, indent=2)
     print()
     return 1 if any(r.get("feeds_failed") for r in report) else 0
+
+
+def _college(args) -> int:
+    from . import college as C
+    from . import college_site as CS
+    if args.action == "pages":
+        seasons = [C.season_code(x) for x in args.seasons] if args.seasons else None
+        for path in CS.build(seasons):
+            print(f"Wrote {path}")
+        return 0
+    seasons = [C.season_code(x) for x in args.seasons] if args.seasons else C.default_seasons()
+    report, failed = [], 0
+    for s in seasons:
+        row = {"season": s}
+        if args.action in ("sync", "fetch"):
+            row.update(C.fetch_season(C.Client(), s, args.workers, args.force))
+            # a handful of games without a box score on ESPN is normal; fail only if many are missing
+            failed += row["failed"] > max(10, row["fetched"] // 100)
+        if args.action in ("sync", "build"):
+            row["rows"] = C.build_season(s)
+        report.append(row)
+    json.dump(report, sys.stdout, indent=2)
+    print()
+    return 1 if failed else 0
 
 
 def _season_code(spec: str) -> str:

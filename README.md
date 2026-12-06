@@ -227,3 +227,38 @@ as out automatically. To add injury news, add a row to `data/availability.csv` (
 player, status `out` / `doubtful` / `available`, note, optional `until` date) and rebuild with
 `python -m elstats pages`. See `elstats/availability.py` for how much an absence is worth.
 
+
+## College basketball (NCAA Division I men)
+
+A second section of the site, `site/college/` (linked as **College** in the tab bar), built from ESPN's free
+college basketball API (`site.api.espn.com`, no key) by `elstats/college.py` and `elstats/college_site.py`.
+It holds the last three full seasons (2023-24, 2024-25, 2025-26) and the current one (2026-27, refreshed
+daily at 00:30 Berlin time); season codes are `C<start year>`, so `C2025`
+is 2025-26.
+
+The fetcher writes the same base tables as the EuroLeague pipeline, so `advanced.py` computes possessions,
+ratings and four factors for college games unchanged:
+
+| table (`data/college/<season>/`) | grain |
+|---|---|
+| `teams` | one row per Division I team: name, abbreviation, conference, logos |
+| `games` | one row per game: date, teams, score by half, phase (`RS`, `CT` conference tournaments, `NCAA`, `POST` other postseason) |
+| `team_boxscores`, `player_boxscores` | as for the EuroLeague; `plus_minus` comes from the play-by-play substitutions |
+| `shots` | every field-goal attempt with its spot (feet: `x` across, `y` from the baseline), distance and zone |
+| `team_advanced` | per team per game: possessions, pace, ratings, four factors |
+| `team_season` | per team: record, conference record, raw and opponent-adjusted ratings (KenPom-style), strength of schedule |
+| `player_season` | per player per team: totals, per-game, shooting, usage and turnover rates |
+
+Pages: conference standings, team stats (adjusted ratings and four factors for every team), a filterable
+player table, and a page per team (`team.html?t=<ESPN id>`) with ranks, roster, four factors, a shot chart
+(zones against the Division I average, or every shot; taken or allowed; by player) and the game log.
+
+```bash
+python -m elstats college sync                      # last 3 full seasons + current: fetch what's missing, build the tables
+python -m elstats college sync --seasons 2025       # one season
+python -m elstats college pages                     # site/college/ from the tables, no network
+```
+
+A season is about 150 scoreboards and 6,000 game summaries. The cloud sandbox can't reach ESPN, so the
+data is fetched by the "College basketball data" workflow (Actions tab > Run workflow; optional seasons
+input), which runs each season in its own job, commits `data/college` and the pages, and republishes the site.
