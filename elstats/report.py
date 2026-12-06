@@ -209,11 +209,11 @@ def tabs(active: str, *, up: str = "", season: str | None = None) -> str:
     elif latest:  # season over: the tab keeps the prediction tracker
         items += [("Predictions", f"{up}{latest}/tracker.html")]
     from .college import available_seasons as college_seasons
-    leagues = [("EuroLeague stats", f"{up}index.html")]
+    leagues = [("EuroLeague", f"{up}index.html")]
     if college_seasons():  # the college basketball section (college_site.py)
-        leagues.append(("NCAA stats", f"{up}college/index.html"))
+        leagues.append(("NCAA", f"{up}college/index.html"))
     links = "".join(f'<a href="{h}"{' aria-current="page"' if t == active else ""}>{t}</a>' for t, h in items)
-    return (f'<div class="site-bar">{league_picker(leagues, "EuroLeague stats")}'
+    return (f'<div class="site-bar">{league_picker(leagues, "EuroLeague")}'
             f'<nav class="tabs" aria-label="Sections">{links}</nav>{search_button(up)}{THEME_SWITCH}</div>')
 
 
