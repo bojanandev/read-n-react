@@ -533,8 +533,7 @@ def _add_player_extras(ps: pd.DataFrame, pb: pd.DataFrame, teams: pd.DataFrame) 
     extra = played.groupby(["team_code", "player_id"]).agg(
         position=("position", "last"), stl=("stl", "sum"), blk=("blk", "sum"), oreb=("oreb", "sum"),
         dreb=("dreb", "sum"), pf=("pf", "sum"), fg2m=("fg2m", "sum"), fg2a=("fg2a", "sum")).reset_index()
-    ps = ps.drop(columns=["plus_minus", "plus_minus_pg"], errors="ignore").merge(
-        extra, on=["team_code", "player_id"], how="left")
+    ps = ps.merge(extra, on=["team_code", "player_id"], how="left")
     for c in ("stl", "blk"):
         ps[f"{c}_pg"] = A._div(ps[c], ps["games"])
     ps["fg_pct"] = A._div(ps["fgm"], ps["fga"])
