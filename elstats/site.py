@@ -365,6 +365,15 @@ svg.chart .bar.flat { stroke: var(--base); }
 .site-bar { border-bottom: 1px solid var(--line); background: var(--surface); }
 .site-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 20px; padding: 0 max(16px, calc((100% - 1120px) / 2 + 16px)); }
 .site-name { font-weight: 700; color: var(--ink); text-decoration: none; padding: 12px 0; }
+/* league picker: the site name is a dropdown, EuroLeague / NCAA (a transparent select over the label) */
+.league-pick { position: relative; padding: 0; margin: 4px 0 4px -6px; border-radius: 6px; }
+.league-label { display: inline-flex; align-items: center; gap: 6px; padding: 8px 6px; white-space: nowrap; }
+.league-label svg { color: var(--ink-2); }
+.league-pick:hover { background: var(--line); }
+.league-pick:has(.league-select:focus-visible) { outline: 2px solid var(--accent); }
+.league-select { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer;
+  font: inherit; border: 0; margin: 0; }
+.league-select option { color: var(--ink); background: var(--surface); }
 .tabs { display: flex; gap: 2px; overflow-x: auto; }
 .tabs a { padding: 12px 12px 10px; color: var(--ink-2); text-decoration: none; font-weight: 600; font-size: 0.92rem;
   border-bottom: 2px solid transparent; white-space: nowrap; }
@@ -592,6 +601,15 @@ JS = """\
   });
   if (dark.addEventListener) dark.addEventListener('change', sync);
   sync();
+
+  // league picker (site name): go to the picked league's home page; coming back via the back
+  // button, show this page's league again rather than the one picked before leaving
+  document.querySelectorAll('.league-select').forEach(function (sel) {
+    sel.addEventListener('change', function () { location.href = sel.value; });
+    window.addEventListener('pageshow', function () {
+      Array.from(sel.options).forEach(function (o) { if (o.defaultSelected) sel.value = o.value; });
+    });
+  });
 
   const tip = document.getElementById('tip');
   function show(el, x, y) {

@@ -40,8 +40,8 @@ def tabs(active: str, up: str, season: str, latest: str) -> str:
              ("Player stats", f"{up}{season}/players.html"),
              ("Teams", f"{up}{season}/team.html")]
     links = "".join(f'<a href="{h}"{' aria-current="page"' if t == active else ""}>{t}</a>' for t, h in items)
-    links += f'<a href="{up}../index.html">EuroLeague</a>'
-    return (f'<div class="site-bar"><a class="site-name" href="{up}index.html">College basketball</a>'
+    leagues = [("EuroLeague stats", f"{up}../index.html"), ("NCAA stats", f"{up}index.html")]
+    return (f'<div class="site-bar">{R.league_picker(leagues, "NCAA stats")}'
             f'<nav class="tabs" aria-label="Sections">{links}</nav>{R.THEME_SWITCH}</div>')
 
 
