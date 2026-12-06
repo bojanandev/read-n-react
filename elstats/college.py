@@ -49,7 +49,11 @@ DATA_DIR = Path(os.environ.get("ELSTATS_DATA_DIR", "data"))
 TABLES = ["teams", "games", "team_boxscores", "player_boxscores", "shots", "team_advanced", "team_season",
           "player_season"]
 
-HOOP = (25.0, 5.25)  # basket centre in ESPN shot coordinates (feet: x across the court, y from the baseline)
+# ESPN shot coordinates are feet: x across the court (0-50), y along it. Tip-ins sit at y = 1 and the shortest
+# top-of-the-key threes at y = 24 (22.15 ft line), so the basket is at about y = 1.75, not 5.25 (its distance
+# from the baseline): ESPN's y = 0 is about 3.5 ft in front of the baseline.
+HOOP = (25.0, 1.75)
+BASELINE_Y = HOOP[1] - 5.25  # the baseline in ESPN's y
 REG_MINUTES = 200.0  # team minutes in a 40-minute game
 OT_MINUTES = 25.0    # 5-minute overtime x 5 players
 HOME_EDGE = 3.0      # home-court advantage in points per 100 possessions, split between offence and defence
@@ -362,11 +366,11 @@ def zone_of(x: float | None, y: float | None, three: bool) -> str | None:
     """Rim (within 4 ft), Paint (rest of the 12-ft-wide lane), Mid-range, Corner 3, Above the break 3."""
     if x is None or y is None or (isinstance(x, float) and math.isnan(x)):
         return None
-    if three:
-        return "Corner 3" if y < 10 and abs(x - HOOP[0]) > 18 else "Above the break 3"
+    if three:  # the corner three runs straight up the sideline until 4.7 ft past the basket
+        return "Corner 3" if y < HOOP[1] + 4.7 and abs(x - HOOP[0]) > 18 else "Above the break 3"
     if math.hypot(x - HOOP[0], y - HOOP[1]) <= 4:
         return "Rim"
-    if abs(x - HOOP[0]) <= 6 and y <= 19:
+    if abs(x - HOOP[0]) <= 6 and y - BASELINE_Y <= 19:  # the lane: 12 ft wide, 19 ft from the baseline
         return "Paint"
     return "Mid-range"
 

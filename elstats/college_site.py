@@ -359,13 +359,13 @@ def _r100(x):
 
 
 def pack_shots(s: pd.DataFrame, pidx: dict) -> str:
-    """Four characters per shot: x (feet, 0-63), y (feet from the baseline + 6, 0-63), flags
+    """Four characters per shot: x (feet, 0-63), y (feet from the baseline + 6, 0-63; see college.BASELINE_Y), flags
     (made + 2 × three + 4 × zone index) and the shooter's index in the roster (63 = not on the roster)."""
     zi = {z: i for i, z in enumerate(C.ZONES)}
     out = []
     for x, y, m, t, z, p in zip(s["x"], s["y"], s["made"], s["shot_type"], s["zone"], s["player_id"]):
         xi = int(min(63, max(0, round(x))))
-        yi = int(min(63, max(0, round(y) + 6)))
+        yi = int(min(63, max(0, round(y - C.BASELINE_Y) + 6)))
         fl = int(m) + 2 * (t == "3PT") + 4 * zi.get(z, 0)
         out.append(B64[xi] + B64[yi] + B64[fl] + B64[min(63, pidx.get(p, 63))])
     return "".join(out)

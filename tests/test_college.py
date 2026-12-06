@@ -39,11 +39,11 @@ def test_game_tables_match_box_score():
 
 
 def test_zone_and_phase():
-    assert C.zone_of(25, 6, False) == "Rim"
-    assert C.zone_of(26, 15, False) == "Paint"
+    assert C.zone_of(25, 3, False) == "Rim"
+    assert C.zone_of(26, 12, False) == "Paint"
     assert C.zone_of(10, 12, False) == "Mid-range"
     assert C.zone_of(2, 3, True) == "Corner 3"
-    assert C.zone_of(25, 28, True) == "Above the break 3"
+    assert C.zone_of(25, 25, True) == "Above the break 3"
     assert C.zone_of(None, None, True) is None
     assert C.phase_of(2, "STD", "") == "RS"
     assert C.phase_of(2, "TRNMNT", "SEC Tournament - Final") == "CT"
