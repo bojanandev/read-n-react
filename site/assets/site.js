@@ -19,6 +19,15 @@
   if (dark.addEventListener) dark.addEventListener('change', sync);
   sync();
 
+  // league picker (site name): go to the picked league's home page; coming back via the back
+  // button, show this page's league again rather than the one picked before leaving
+  document.querySelectorAll('.league-select').forEach(function (sel) {
+    sel.addEventListener('change', function () { location.href = sel.value; });
+    window.addEventListener('pageshow', function () {
+      Array.from(sel.options).forEach(function (o) { if (o.defaultSelected) sel.value = o.value; });
+    });
+  });
+
   const tip = document.getElementById('tip');
   function show(el, x, y) {
     tip.textContent = el.getAttribute('data-tip');

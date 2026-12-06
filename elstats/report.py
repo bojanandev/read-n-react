@@ -209,11 +209,30 @@ def tabs(active: str, *, up: str = "", season: str | None = None) -> str:
     elif latest:  # season over: the tab keeps the prediction tracker
         items += [("Predictions", f"{up}{latest}/tracker.html")]
     from .college import available_seasons as college_seasons
+    leagues = [("EuroLeague", f"{up}index.html")]
     if college_seasons():  # the college basketball section (college_site.py)
-        items.append(("College", f"{up}college/index.html"))
+        leagues.append(("NCAA", f"{up}college/index.html"))
     links = "".join(f'<a href="{h}"{' aria-current="page"' if t == active else ""}>{t}</a>' for t, h in items)
-    return (f'<div class="site-bar"><a class="site-name" href="{up}index.html">EuroLeague stats</a>'
+    return (f'<div class="site-bar">{league_picker(leagues, "EuroLeague")}'
             f'<nav class="tabs" aria-label="Sections">{links}</nav>{search_button(up)}{THEME_SWITCH}</div>')
+
+
+def league_picker(leagues: list[tuple[str, str]], current: str) -> str:
+    """The site name, top left: a dropdown that switches between the EuroLeague and NCAA sections.
+
+    ``leagues`` is (label, home page href) pairs; picking one goes to that league's home page (site.js).
+    With a single league it is the plain site-name link.
+    """
+    if len(leagues) < 2:
+        label, href = leagues[0]
+        return f'<a class="site-name" href="{href}">{escape(label)}</a>'
+    opts = "".join(f'<option value="{h}"{" selected" if t == current else ""}>{escape(t)}</option>' for t, h in leagues)
+    # the visible label is plain text; the native select lies over it, transparent, so it opens the
+    # system list (and works with keyboards and screen readers) while the label keeps its width
+    return (f'<span class="site-name league-pick"><span class="league-label" aria-hidden="true">{escape(current)}'
+            '<svg viewBox="0 0 12 12" width="12" height="12"><path d="M2.5 4.5 6 8l3.5-3.5" fill="none" '
+            'stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></span>'
+            f'<select class="league-select" aria-label="League">{opts}</select></span>')
 
 
 def search_button(up: str = "") -> str:
