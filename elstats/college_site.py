@@ -215,11 +215,14 @@ def render_teams(season: str, seasons: list[str]) -> str:
   margin. Click a column to sort.</p>
 </header>
 <main id="cb-teams">
+<details class="filters" id="filters">
+<summary><span class="filters-title">Filters</span> <span class="muted" id="filter-summary"></span></summary>
 <div class="controls">
   {season_select(season, seasons, "teams.html", "../")}
   <label>Conference <select id="f-conf"><option value="">All conferences</option>{opts}</select></label>
   <label>Team <input type="search" id="f-name" placeholder="Name"></label>
 </div>
+</details>
 <div class="controls">
   <div class="seg" role="group" aria-label="Table view" id="view-seg">
     <button type="button" data-view="ratings" aria-pressed="true">Advanced</button>
@@ -294,6 +297,8 @@ def render_players(season: str, seasons: list[str], data_src: str) -> str:
   <p class="meta">Division I players, the whole season. Click a column to sort; per-game numbers unless noted.</p>
 </header>
 <main id="cb-players">
+<details class="filters" id="filters">
+<summary><span class="filters-title">Filters</span> <span class="muted" id="filter-summary"></span></summary>
 <div class="controls">
   {season_select(season, seasons, "players.html", "../")}
   <label>Conference <select id="f-conf"><option value="-1">All conferences</option></select></label>
@@ -303,8 +308,8 @@ def render_players(season: str, seasons: list[str], data_src: str) -> str:
   <label>Min. games <input type="number" id="f-games" min="0" value="10"></label>
   <label>Min. minutes per game <input type="number" id="f-min" min="0" value="10"></label>
   <label>Player <input type="search" id="f-name" placeholder="Name"></label>
-  <span class="muted" id="count"></span>
 </div>
+</details>
 <div class="controls">
   <div class="seg" role="group" aria-label="Table view" id="view-seg">
     <button type="button" data-view="basic" aria-pressed="true">Basic</button>
@@ -317,6 +322,7 @@ def render_players(season: str, seasons: list[str], data_src: str) -> str:
     <button type="button" data-unit="total" aria-pressed="false">Totals</button>
     <button type="button" data-unit="per40" aria-pressed="false">Per 40 min.</button>
   </div>
+  <span class="muted" id="count"></span>
   <button type="button" class="link-btn" id="csv">Download CSV</button>
 </div>
 <div class="table-wrap"><table class="tsort" id="player-table"></table></div>
