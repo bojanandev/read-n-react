@@ -17,6 +17,12 @@
     if (text != null) e.textContent = text;
     return e;
   }
+  // a player's name: opens the player card (collegecard.js)
+  function plink(id, name) {
+    const b = el('button', { type: 'button', class: 'plink', 'data-pid': id }, name);
+    b.title = 'Player card';
+    return b;
+  }
   function fmt(v, d) { return v == null ? '–' : Number(v).toFixed(d == null ? 1 : d); }
   function signed(v, d) { return v == null ? '–' : (v > 0 ? '+' : v < 0 ? '−' : '') + Math.abs(v).toFixed(d == null ? 1 : d); }
 
@@ -196,7 +202,7 @@
       return fmt(v);
     }
     const LEAD = [
-      { h: 'Player', v: function (r) { return r[1]; }, text: true },
+      { h: 'Player', v: function (r) { return r[1]; }, text: true, f: function (r) { return plink(r[0], r[1]); } },
       { h: 'Team', v: function (r) { return team(r)[1]; }, text: true,
         f: function (r) { return el('a', { href: 'team.html?t=' + team(r)[0] }, team(r)[1]); } },
       { h: 'Conf', v: function (r) { return D.confs[team(r)[2]]; }, text: true },
@@ -351,6 +357,61 @@
     return out;
   }
 
+  // Half-court shot chart (NCAA dimensions, feet): every shot (view 'dots') or FG% by zone against the
+  // Division I average (league: zone -> [FG%, share]). side 'def' = shots allowed, where lower is better.
+  // Returns the svg and the legend's HTML. Used by the team page and the player card.
+  function court(list, z, view, league, side) {
+    function heat(diff) {  // percentage points vs D-I average
+      if (side === 'def') diff = -diff;
+      return diff <= -6 ? 'cm2' : diff <= -2 ? 'cm1' : diff < 2 ? 'c0' : diff < 6 ? 'cp1' : 'cp2';
+    }
+    const K = 30;  // svg units per foot
+    const Y0 = 2;  // feet shown behind the baseline
+    function px(x) { return x * K; }
+    function py(y) { return (y + Y0) * K; }
+    const svg = sv('svg', { class: 'chart court', viewBox: '0 0 ' + 50 * K + ' ' + 36 * K, role: 'img',
+      'aria-label': 'Half-court shot chart' });
+    const g = sv('g', { class: 'court-lines' });
+    const hx = 25, hy = 5.25, r3 = 22.146, cx = 21.65, cy = hy + Math.sqrt(r3 * r3 - cx * cx);
+    g.appendChild(sv('rect', { x: px(0), y: py(0), width: px(50), height: 34 * K }));
+    g.appendChild(sv('rect', { x: px(19), y: py(0), width: px(12), height: 19 * K }));
+    g.appendChild(sv('circle', { cx: px(25), cy: py(19), r: 6 * K }));
+    g.appendChild(sv('circle', { cx: px(hx), cy: py(hy), r: 0.75 * K }));
+    g.appendChild(sv('line', { x1: px(22), y1: py(4), x2: px(28), y2: py(4) }));
+    g.appendChild(sv('path', { d: 'M' + px(hx - 4) + ' ' + py(hy) + ' A' + 4 * K + ' ' + 4 * K + ' 0 0 0 ' + px(hx + 4) + ' ' + py(hy) }));
+    g.appendChild(sv('path', { d: 'M' + px(hx - cx) + ' ' + py(0) + ' L' + px(hx - cx) + ' ' + py(cy)
+      + ' A' + r3 * K + ' ' + r3 * K + ' 0 0 0 ' + px(hx + cx) + ' ' + py(cy) + ' L' + px(hx + cx) + ' ' + py(0) }));
+    svg.appendChild(g);
+    let legend;
+    if (view === 'dots') {
+      list.forEach(function (s) {
+        if (s.y > 33) return;
+        svg.appendChild(sv('circle', { class: 'shot ' + (s.m ? 'made' : 'miss'), cx: px(s.x), cy: py(Math.max(0, s.y)), r: 9 }));
+      });
+      legend = '<span><i class="sw dotsw made"></i>Made</span><span><i class="sw dotsw miss"></i>Missed</span>';
+    } else {
+      const spots = [[0, 25, 8.5], [1, 25, 15.5], [2, 25, 23.2], [3, 3.4, 3.2], [3, 46.6, 3.2], [4, 25, 31]];
+      spots.forEach(function (sp) {
+        const q = z[sp[0]], lg = league[ZONES[sp[0]]];
+        if (!q.a || !lg) return;
+        const pct = 100 * q.m / q.a, diff = pct - 100 * lg[0];
+        const w = sp[0] === 3 ? 165 : 220, h = 110;
+        const grp = sv('g', { class: 'mark ' + heat(diff), tabindex: 0,
+          'data-tip': ZONES[sp[0]] + ': ' + q.m + '/' + q.a + ' (' + pct.toFixed(1) + '%), Division I ' + (100 * lg[0]).toFixed(1) + '%' });
+        grp.appendChild(sv('rect', { class: 'zone-badge', x: px(sp[1]) - w / 2, y: py(sp[2]) - h / 2, width: w, height: h, rx: 14 }));
+        grp.appendChild(sv('text', { class: 'zone-pct', x: px(sp[1]), y: py(sp[2]) - 4, 'text-anchor': 'middle' }, pct.toFixed(0) + '%'));
+        grp.appendChild(sv('text', { class: 'zone-n', x: px(sp[1]), y: py(sp[2]) + 36, 'text-anchor': 'middle' }, q.m + '/' + q.a));
+        svg.appendChild(grp);
+      });
+      legend = (side === 'def' ? '<span>Allowed: blue is better defence</span>' : '')
+        + '<span><i class="sw heat cm2"></i>6+ pts below D-I</span><span><i class="sw heat c0"></i>About average</span>'
+        + '<span><i class="sw heat cp2"></i>6+ pts above</span>';
+    }
+    return { svg: svg, legend: legend };
+  }
+  // for the player card (collegecard.js)
+  window.CB_SHARED = { ZONES: ZONES, unpack: unpack, court: court };
+
   function teamPage() {
     const id = new URLSearchParams(location.search).get('t');
     if (!id || !/^\d+$/.test(id)) return;
@@ -418,7 +479,7 @@
     const P = T.players;
     const sel = { p: -1 };
     const rcols = [
-      { h: 'Player', v: function (r) { return r[1]; }, text: true },
+      { h: 'Player', v: function (r) { return r[1]; }, text: true, f: function (r) { return plink(r[0], r[1]); } },
       { h: 'Pos', v: function (r) { return r[2]; }, text: true },
       { h: 'G', v: function (r) { return r[3]; }, num: true },
       { h: 'GS', v: function (r) { return r[4]; }, num: true },
@@ -442,7 +503,8 @@
         const i = P.indexOf(r);
         tr.className = 'pick' + (sel.p === i ? ' sel' : '');
         tr.title = 'Show ' + r[1] + '’s shots';
-        tr.addEventListener('click', function () {
+        tr.addEventListener('click', function (e) {
+          if (e.target.closest('.plink')) return;  // the name opens the player card (collegecard.js)
           pickPlayer(sel.p === i ? -1 : i);
           $('shots').scrollIntoView({ behavior: 'smooth', block: 'start' });
         });
@@ -490,62 +552,16 @@
         $('caption').textContent += ' ESPN has shot locations for ' + (100 * T.located / T.fga).toFixed(0)
           + '% of ' + T.short + '\u2019s attempts this season (only some games are charted), so this is a sample.';
       }
-      drawCourt(list, z, n);
+      drawCourt(list, z);
       zoneTable(z, n);
     }
 
-    function heat(diff) {  // percentage points vs D-I average
-      if (state.side === 'def') diff = -diff;  // for shots allowed, lower is better
-      return diff <= -6 ? 'cm2' : diff <= -2 ? 'cm1' : diff < 2 ? 'c0' : diff < 6 ? 'cp1' : 'cp2';
-    }
-
-    const K = 30;  // svg units per foot
-    const Y0 = 2;  // feet shown behind the baseline
-    function px(x) { return x * K; }
-    function py(y) { return (y + Y0) * K; }
-    function drawCourt(list, z, n) {
-      const svg = sv('svg', { class: 'chart court', viewBox: '0 0 ' + 50 * K + ' ' + 36 * K, role: 'img',
-        'aria-label': 'Half-court shot chart' });
-      const g = sv('g', { class: 'court-lines' });
-      const hx = 25, hy = 5.25, r3 = 22.146, cx = 21.65, cy = hy + Math.sqrt(r3 * r3 - cx * cx);
-      g.appendChild(sv('rect', { x: px(0), y: py(0), width: px(50), height: 34 * K }));
-      g.appendChild(sv('rect', { x: px(19), y: py(0), width: px(12), height: 19 * K }));
-      g.appendChild(sv('circle', { cx: px(25), cy: py(19), r: 6 * K }));
-      g.appendChild(sv('circle', { cx: px(hx), cy: py(hy), r: 0.75 * K }));
-      g.appendChild(sv('line', { x1: px(22), y1: py(4), x2: px(28), y2: py(4) }));
-      g.appendChild(sv('path', { d: 'M' + px(hx - 4) + ' ' + py(hy) + ' A' + 4 * K + ' ' + 4 * K + ' 0 0 0 ' + px(hx + 4) + ' ' + py(hy) }));
-      g.appendChild(sv('path', { d: 'M' + px(hx - cx) + ' ' + py(0) + ' L' + px(hx - cx) + ' ' + py(cy)
-        + ' A' + r3 * K + ' ' + r3 * K + ' 0 0 0 ' + px(hx + cx) + ' ' + py(cy) + ' L' + px(hx + cx) + ' ' + py(0) }));
-      svg.appendChild(g);
-      const legend = $('legend');
-      legend.textContent = '';
-      if (state.view === 'dots') {
-        list.forEach(function (s) {
-          if (s.y > 33) return;
-          svg.appendChild(sv('circle', { class: 'shot ' + (s.m ? 'made' : 'miss'), cx: px(s.x), cy: py(Math.max(0, s.y)), r: 9 }));
-        });
-        legend.innerHTML = '<span><i class="sw dotsw made"></i>Made</span><span><i class="sw dotsw miss"></i>Missed</span>';
-      } else {
-        const spots = [[0, 25, 8.5], [1, 25, 15.5], [2, 25, 23.2], [3, 3.4, 3.2], [3, 46.6, 3.2], [4, 25, 31]];
-        spots.forEach(function (sp) {
-          const q = z[sp[0]], lg = T.league[ZONES[sp[0]]];
-          if (!q.a || !lg) return;
-          const pct = 100 * q.m / q.a, diff = pct - 100 * lg[0];
-          const w = sp[0] === 3 ? 165 : 220, h = 110;
-          const grp = sv('g', { class: 'mark ' + heat(diff), tabindex: 0,
-            'data-tip': ZONES[sp[0]] + ': ' + q.m + '/' + q.a + ' (' + pct.toFixed(1) + '%), Division I ' + (100 * lg[0]).toFixed(1) + '%' });
-          grp.appendChild(sv('rect', { class: 'zone-badge', x: px(sp[1]) - w / 2, y: py(sp[2]) - h / 2, width: w, height: h, rx: 14 }));
-          grp.appendChild(sv('text', { class: 'zone-pct', x: px(sp[1]), y: py(sp[2]) - 4, 'text-anchor': 'middle' }, pct.toFixed(0) + '%'));
-          grp.appendChild(sv('text', { class: 'zone-n', x: px(sp[1]), y: py(sp[2]) + 36, 'text-anchor': 'middle' }, q.m + '/' + q.a));
-          svg.appendChild(grp);
-        });
-        legend.innerHTML = (state.side === 'off' ? '' : '<span>Allowed: blue is better defence</span>')
-          + '<span><i class="sw heat cm2"></i>6+ pts below D-I</span><span><i class="sw heat c0"></i>About average</span>'
-          + '<span><i class="sw heat cp2"></i>6+ pts above</span>';
-      }
+    function drawCourt(list, z) {
+      const c = court(list, z, state.view, T.league, state.side);
+      $('legend').innerHTML = c.legend;
       const box = $('court');
       box.textContent = '';
-      box.appendChild(svg);
+      box.appendChild(c.svg);
     }
 
     function zoneTable(z, n) {
