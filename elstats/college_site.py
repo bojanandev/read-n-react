@@ -197,7 +197,7 @@ def render_teams(season: str, seasons: list[str]) -> str:
     head = "".join(f'<th class="num" title="{escape(tip)}">{escape(h)}</th>' for h, _, _, tip in TEAM_COLS)
     rows = []
     for r in ts.to_dict("records"):
-        cells = "".join(f'<td class="num">{fmt[f](r[c])}</td>' for _, c, f, _ in TEAM_COLS)
+        cells = "".join(f'<td class="num">{fmt[f](r.get(c))}</td>' for _, c, f, _ in TEAM_COLS)
         rows.append(f'<tr data-conf="{escape(str(r["conf_id"]))}"><td class="num">{r["adj_rank"]}</td>'
                     f'<td><a class="team-cell" href="team.html?t={r["team_code"]}">{logo(r)}'
                     f'{escape(r["short_name"] or r["name"])}</a></td><td>{escape(_conf_short(r["conf_name"]))}</td>'

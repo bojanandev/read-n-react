@@ -382,7 +382,7 @@ def game_stints(g: dict, s: dict) -> list[dict]:
     home, away = g["home"]["id"], g["away"]["id"]
     on = {home: set(), away: set()}
     for p in s["players"]:
-        if p["starter"] and p["team"] in on:
+        if p["starter"] and p["team"] in on and p["id"]:
             on[p["team"]].add(p["id"])
     rows: list[dict] = []
     cur = {"t0": 0, "pts": {home: 0, away: 0}, "poss": {home: 0.0, away: 0.0}}
@@ -408,6 +408,8 @@ def game_stints(g: dict, s: dict) -> list[dict]:
         team, kind = p["team"], p["type"] or ""
         if kind == "Substitution" and p["athletes"] and team in on:
             who, txt = p["athletes"][0], p["text"] or ""
+            if not who:
+                continue
             if ("subbing in" in txt and who not in on[team]) or ("subbing out" in txt and who in on[team]):
                 close(t_now)
                 (on[team].add if "subbing in" in txt else on[team].discard)(who)
