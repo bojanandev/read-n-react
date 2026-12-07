@@ -380,6 +380,9 @@ def game_stints(g: dict, s: dict) -> list[dict]:
     doesn't have exactly five players (a substitution the scorer missed) are left out."""
     code = int(g["id"])
     home, away = g["home"]["id"], g["away"]["id"]
+    subs = {pl[4] for pl in s["plays"] if pl[3] == "Substitution" and pl[5] and pl[5][0]}
+    if not {home, away} <= subs:
+        return []  # ESPN didn't log this game's substitutions: no stints (most games before 2025-26)
     on = {home: set(), away: set()}
     for p in s["players"]:
         if p["starter"] and p["team"] in on and p["id"]:
@@ -561,6 +564,7 @@ def build_season(season: str) -> dict[str, int]:
         raise SystemExit(f"{season}: no games cached; run `python -m elstats college fetch` first")
     first_day = min(datetime.fromisoformat(g["date"].replace("Z", "+00:00")) for g in games)
     grows, trows, prows, srows, strows = [], [], [], [], []
+    with_box = with_subs = 0
     for g in games:
         path = rdir / "games" / f"{g['id']}.json.gz"
         when = datetime.fromisoformat(g["date"].replace("Z", "+00:00"))
@@ -589,7 +593,10 @@ def build_season(season: str) -> dict[str, int]:
         trows += t
         prows += p
         srows += sh
-        strows += game_stints(g, s)
+        st = game_stints(g, s)
+        strows += st
+        with_box += 1
+        with_subs += bool(st)
     games_df = pd.DataFrame(grows).sort_values(["utc_date", "game_code"]).reset_index(drop=True)
     tb = pd.DataFrame(trows)
     pb = pd.DataFrame(prows)
@@ -602,6 +609,11 @@ def build_season(season: str) -> dict[str, int]:
     pa = A.player_advanced(pb, tb, ta)
     ps = A.player_totals(pa, by=["season", "team_code", "player_id"])
     ps = _add_player_extras(ps, pb, teams)
+    if with_subs < SUBS_SHARE * with_box:
+        # without substitutions nobody knows who was on the court: no plus-minus, on/off or RAPM this season
+        log.info("%s: substitutions logged in %d of %d games, so no +/-, on/off or RAPM", season, with_subs, with_box)
+        strows = []
+        ps[["plus_minus", "plus_minus_pg"]] = np.nan
     ps = add_player_value(season, ps, pb, tb, ta, shots, pd.DataFrame(strows))
     ts = team_season(tb, ta, games_df, teams)
 
@@ -627,6 +639,7 @@ def _add_player_extras(ps: pd.DataFrame, pb: pd.DataFrame, teams: pd.DataFrame) 
     return ps.merge(teams[["team_code", "abbr", "short_name", "conf_abbr"]], on="team_code", how="left")
 
 
+SUBS_SHARE = 0.8  # share of games that must have their substitutions logged for on-court stats
 VALUE_COLS = ["a2m", "a3m", "ows", "dws", "opts", "oopp", "oposs", "tpts", "topp", "tposs", "orapm", "drapm", "rapm",
               "rposs"]
 

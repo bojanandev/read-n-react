@@ -170,6 +170,7 @@
       ['drapm', 'D-RAPM', 'signed', 'Points per 100 possessions he saves on defense, adjusted for teammates and opponents'],
       ['rapm', 'RAPM', 'signed', 'O-RAPM + D-RAPM: his effect on the scoring margin per 100 possessions']]);
     if (!has('a2m')) delete VIEWS.creation;
+    if (!has('plus_minus')) VIEWS.basic = VIEWS.basic.filter(function (c) { return c[0] !== 'plus_minus'; });
     Array.prototype.forEach.call(document.querySelectorAll('#view-seg button'), function (b) {
       if (!VIEWS[b.getAttribute('data-view')]) b.hidden = true;
     });

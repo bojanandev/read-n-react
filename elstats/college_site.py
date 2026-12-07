@@ -330,7 +330,9 @@ play-by-play substitutions. A make is assisted when ESPN's play-by-play names a 
 points scored and allowed per 100 possessions with him on the court (ON) and on the bench (OFF), in the games he
 played, from the five-man stints in the play-by-play; ON/OFF = ON NET − OFF NET. Win shares (WS) follow
 Basketball-Reference's method with Division I averages, game by game. RAPM is his effect on the scoring margin per
-100 possessions adjusted for teammates and opponents, a ridge regression over every stint of the season. {FOOT}</p></footer>
+100 possessions adjusted for teammates and opponents, a ridge regression over every stint of the season. +/−, on/off
+and RAPM need ESPN's substitution log, which starts with the 2025-26 season, so earlier seasons leave them out.
+{FOOT}</p></footer>
 <script defer src="{data_src}"></script>
 <script defer src="../../assets/college.js"></script>"""
     return page(f"College basketball {C.season_label(season)} player stats", body, depth=2)
