@@ -248,6 +248,18 @@
       });
     }
     seg('view-seg', 'view'); seg('unit-seg', 'unit');
+    // #player-<id> (from the site search): show that player, whatever the filters were
+    function fromHash() {
+      if (location.hash.indexOf('#player-') !== 0) return;
+      const id = decodeURIComponent(location.hash.slice(8));
+      const r = D.rows.find(function (x) { return String(x[0]) === id; });
+      if (!r) return;
+      conf.value = '-1'; teamOptions(); tsel.value = '-1';
+      $('f-games').value = '0'; $('f-min').value = '0'; $('f-name').value = r[1];
+      run();
+    }
+    fromHash();
+    window.addEventListener('hashchange', fromHash);
     $('csv').addEventListener('click', function () {
       const q = function (s) { s = String(s); return /[",\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
       const lines = [cols.map(function (c) { return q(c.h); }).join(',')];

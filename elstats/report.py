@@ -235,11 +235,19 @@ def league_picker(leagues: list[tuple[str, str]], current: str) -> str:
             f'<select class="league-select" aria-label="League">{opts}</select></span>')
 
 
-def search_button(up: str = "") -> str:
-    """Opens the site-wide search (site.js builds the dialog and loads the index on first use, see search.py)."""
-    from .search import index_src
-    return (f'<button type="button" class="search-btn" data-index="{index_src(up)}" data-root="{up}" '
-            'aria-haspopup="dialog" aria-label="Search players and teams" title="Search players and teams (/)">'
+def search_button(up: str = "", *, college: str | None = None) -> str:
+    """Opens the site-wide search (site.js builds the dialog and loads the index on first use, see search.py).
+
+    ``up`` is the path to the site root. NCAA pages pass ``college``, the path to site/college/: they search
+    the NCAA index, whose links start there.
+    """
+    from .search import college_index_src, index_src
+    if college is None:
+        src, root, what = index_src(up), up, "players and teams"
+    else:
+        src, root, what = college_index_src(up), college, "NCAA players and teams"
+    return (f'<button type="button" class="search-btn" data-index="{src}" data-root="{root}" '
+            f'data-label="Search {what}" aria-haspopup="dialog" aria-label="Search {what}" title="Search {what} (/)">'
             '<svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5.5" '
             'fill="none" stroke="currentColor" stroke-width="2"/><path d="M13 13l4.5 4.5" stroke="currentColor" '
             'stroke-width="2" stroke-linecap="round"/></svg><span class="search-label">Search</span>'
