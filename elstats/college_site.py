@@ -43,7 +43,8 @@ def tabs(active: str, up: str, season: str, latest: str) -> str:
     links = "".join(f'<a href="{h}"{' aria-current="page"' if t == active else ""}>{t}</a>' for t, h in items)
     leagues = [("EuroLeague", f"{up}../index.html"), ("NCAA", f"{up}index.html")]
     return (f'<div class="site-bar">{R.league_picker(leagues, "NCAA")}'
-            f'<nav class="tabs" aria-label="Sections">{links}</nav>{R.THEME_SWITCH}</div>')
+            f'<nav class="tabs" aria-label="Sections">{links}</nav>'
+            f'{R.search_button(up + "../", college=up)}{R.THEME_SWITCH}</div>')
 
 
 def season_select(season: str, seasons: list[str], page: str, up: str) -> str:
