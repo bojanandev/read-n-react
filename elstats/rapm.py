@@ -73,6 +73,46 @@ def pick_lambda(X, y, w, games, mu) -> float:
     return best[0]
 
 
+def _sparse_design(off, de, n):
+    from scipy import sparse
+    k = len(off)
+    rows = np.repeat(np.arange(k), 10)
+    cols = np.concatenate([off, n + de], axis=1).ravel()
+    return sparse.csr_matrix((np.ones(k * 10), (rows, cols)), shape=(k, 2 * n))
+
+
+def _fit_sparse(X, y, w, mu, lam):
+    """The ridge solution by conjugate gradients: the normal matrix is sparse and positive definite."""
+    from scipy import sparse
+    from scipy.sparse.linalg import cg
+    A = (X.T @ X.multiply(w[:, None]).tocsr()).tocsr() + lam * sparse.identity(X.shape[1], format="csr")
+    b, info = cg(A, X.T @ (w * (y - mu)), rtol=1e-8, maxiter=5000)
+    if info:
+        log.warning("RAPM: conjugate gradients stopped before converging (%s)", info)
+    return b
+
+
+def pick_lambda_sparse(X, y, w, games, mu) -> float:
+    rng = np.random.default_rng(0)
+    ug = np.unique(games)
+    fold = dict(zip(ug, rng.integers(0, 5, len(ug))))
+    f = np.array([fold[g] for g in games])
+    best = None
+    for lam in SPARSE_LAMBDAS:
+        err = 0.0
+        for k in range(5):
+            tr, te = np.flatnonzero(f != k), np.flatnonzero(f == k)
+            b = _fit_sparse(X[tr], y[tr], w[tr], mu, lam)
+            err += float((w[te] * (y[te] - mu - X[te] @ b) ** 2).sum())
+        if best is None or err < best[1]:
+            best = (lam, err)
+    return best[0]
+
+
+SPARSE_LAMBDAS = [100, 200, 500, 1000, 2000, 5000]  # college: far more stints, so CV picks a lighter penalty
+SPARSE_FROM = 1500  # players: above this (college basketball has thousands), fit with sparse matrices
+
+
 def season_rapm(season: str, stints: pd.DataFrame | None = None) -> tuple[pd.DataFrame, float]:
     """(one row per player: player_id, orapm, drapm, rapm, poss (on-court possessions), λ)."""
     s = LU.stints(season) if stints is None else stints
@@ -81,10 +121,15 @@ def season_rapm(season: str, stints: pd.DataFrame | None = None) -> tuple[pd.Dat
         return pd.DataFrame(columns=cols), float("nan")
     ids, off, de, y, w, games = observations(s)
     n = len(ids)
-    X = _design(off, de, n)
     mu = float((y * w).sum() / w.sum())
-    lam = pick_lambda(X, y, w, games, mu)
-    b = _fit(X, y, w, mu, lam)
+    if n > SPARSE_FROM:
+        X = _sparse_design(off, de, n)
+        lam = pick_lambda_sparse(X, y, w, games, mu)
+        b = _fit_sparse(X, y, w, mu, lam)
+    else:
+        X = _design(off, de, n)
+        lam = pick_lambda(X, y, w, games, mu)
+        b = _fit(X, y, w, mu, lam)
     # on-court possessions: each observation is one team's possessions, a player is on offense or defense in it
     poss = np.bincount(off.ravel(), np.repeat(w, 5), n) + np.bincount(de.ravel(), np.repeat(w, 5), n)
     out = pd.DataFrame({"player_id": ids, "orapm": b[:n], "drapm": -b[n:], "poss": poss / 2})

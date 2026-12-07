@@ -30,11 +30,14 @@ def _d(a, b):
     return np.divide(a, b, out=np.zeros(np.broadcast(a, b).shape), where=b != 0)
 
 
-def player_games(season: str) -> pd.DataFrame:
-    """One row per player per game played: game_code, team_code, player_id, ows, dws."""
-    pb = R.load("player_boxscores", season)
-    tb = R.load("team_boxscores", season)
-    ta = R.load("team_advanced", season)[["game_code", "team_code", "poss", "pace"]]
+def player_games(season: str, pb: pd.DataFrame | None = None, tb: pd.DataFrame | None = None,
+                 ta: pd.DataFrame | None = None) -> pd.DataFrame:
+    """One row per player per game played: game_code, team_code, player_id, ows, dws.
+    ``pb``, ``tb`` and ``ta`` (box scores and team_advanced) default to the season's EuroLeague tables;
+    the college build passes its own."""
+    pb = R.load("player_boxscores", season) if pb is None else pb
+    tb = R.load("team_boxscores", season) if tb is None else tb
+    ta = (R.load("team_advanced", season) if ta is None else ta)[["game_code", "team_code", "poss", "pace"]]
     if pb.empty or tb.empty:
         return pd.DataFrame(columns=["game_code", "team_code", "player_id"] + COLS)
     pb = pb[pb["minutes"] > 0].copy()

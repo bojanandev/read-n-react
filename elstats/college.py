@@ -5,7 +5,9 @@ so ``advanced.py`` computes possessions, ratings and four factors for college ga
 
     teams        one row per Division I team: name, abbreviation, conference, logo, colour
     team_season  one row per Division I team: record, raw and opponent-adjusted ratings, four factors
-    player_season  one row per player per team: totals, averages and advanced rates for the season
+    player_season  one row per player per team: totals, averages and advanced rates for the season, plus the
+                   EuroLeague player table's other categories: assisted makes, win shares, on/off and RAPM
+                   (on/off and RAPM from five-man stints in the play-by-play; see add_player_value)
 
 Season codes are ``C<start year>``: ``C2024`` is 2024-25 (ESPN calls it season 2025). By default the last
 three full seasons and the current one are kept; the current one is refreshed daily (.github/workflows/college.yml).
@@ -369,6 +371,72 @@ def plus_minus(s: dict, home: str) -> dict[str, int]:
     return pm
 
 
+def game_stints(g: dict, s: dict) -> list[dict]:
+    """Stints of one game, in the shape of lineups.stints: one row per team per stretch with the same ten players
+    on the court (game_code, team_code, opp_code, p1-p5, secs, pts, opp_pts, poss, opp_poss, stint).
+
+    The fives start from the box score's starters and follow the "subbing in / out" plays, as for the plus-minus.
+    Possessions per side are FGA + 0.44 × FTA − OREB + TOV counted from the plays. Stretches where either side
+    doesn't have exactly five players (a substitution the scorer missed) are left out."""
+    code = int(g["id"])
+    home, away = g["home"]["id"], g["away"]["id"]
+    subs = {pl[4] for pl in s["plays"] if pl[3] == "Substitution" and pl[5] and pl[5][0]}
+    if not {home, away} <= subs:
+        return []  # ESPN didn't log this game's substitutions: no stints (most games before 2025-26)
+    on = {home: set(), away: set()}
+    for p in s["players"]:
+        if p["starter"] and p["team"] in on and p["id"]:
+            on[p["team"]].add(p["id"])
+    rows: list[dict] = []
+    cur = {"t0": 0, "pts": {home: 0, away: 0}, "poss": {home: 0.0, away: 0.0}}
+    n = [0]
+    last_h = last_a = 0
+    t_now = 0
+
+    def close(t1):
+        if all(len(on[x]) == 5 for x in (home, away)) and (t1 > cur["t0"] or any(cur["pts"].values())
+                                                             or any(cur["poss"].values())):
+            n[0] += 1
+            for team, opp in ((home, away), (away, home)):
+                five = sorted(on[team])
+                rows.append({"game_code": code, "team_code": team, "opp_code": opp,
+                             **{f"p{i + 1}": five[i] for i in range(5)}, "secs": max(0, t1 - cur["t0"]),
+                             "pts": cur["pts"][team], "opp_pts": cur["pts"][opp], "poss": cur["poss"][team],
+                             "opp_poss": cur["poss"][opp], "stint": n[0]})
+        cur.update(t0=t1, pts={home: 0, away: 0}, poss={home: 0.0, away: 0.0})
+
+    for pl in s["plays"]:
+        p = dict(zip(PLAY_COLS, pl))
+        t_now = _clock_seconds(p["period"] or 1, p["clock"])
+        team, kind = p["team"], p["type"] or ""
+        if kind == "Substitution" and p["athletes"] and team in on:
+            who, txt = p["athletes"][0], p["text"] or ""
+            if not who:
+                continue
+            if ("subbing in" in txt and who not in on[team]) or ("subbing out" in txt and who in on[team]):
+                close(t_now)
+                (on[team].add if "subbing in" in txt else on[team].discard)(who)
+            continue
+        h, a = _int(p["home_score"], last_h), _int(p["away_score"], last_a)
+        if h > last_h:
+            cur["pts"][home] += h - last_h
+        if a > last_a:
+            cur["pts"][away] += a - last_a
+        last_h, last_a = max(h, last_h), max(a, last_a)
+        if team not in on:
+            continue
+        if "FreeThrow" in kind:
+            cur["poss"][team] += 0.44
+        elif p["shooting"]:
+            cur["poss"][team] += 1
+        elif "Turnover" in kind:
+            cur["poss"][team] += 1
+        elif kind == "Offensive Rebound":
+            cur["poss"][team] -= 1
+    close(t_now)
+    return rows
+
+
 def _pir(r: dict) -> int:
     """Box-score efficiency (EuroLeague PIR without fouls drawn and blocks against, which ESPN doesn't give)."""
     fga, fgm = r["fg2a"] + r["fg3a"], r["fg2m"] + r["fg3m"]
@@ -495,7 +563,8 @@ def build_season(season: str) -> dict[str, int]:
     if not games:
         raise SystemExit(f"{season}: no games cached; run `python -m elstats college fetch` first")
     first_day = min(datetime.fromisoformat(g["date"].replace("Z", "+00:00")) for g in games)
-    grows, trows, prows, srows = [], [], [], []
+    grows, trows, prows, srows, strows = [], [], [], [], []
+    with_box = with_subs = 0
     for g in games:
         path = rdir / "games" / f"{g['id']}.json.gz"
         when = datetime.fromisoformat(g["date"].replace("Z", "+00:00"))
@@ -524,6 +593,10 @@ def build_season(season: str) -> dict[str, int]:
         trows += t
         prows += p
         srows += sh
+        st = game_stints(g, s)
+        strows += st
+        with_box += 1
+        with_subs += bool(st)
     games_df = pd.DataFrame(grows).sort_values(["utc_date", "game_code"]).reset_index(drop=True)
     tb = pd.DataFrame(trows)
     pb = pd.DataFrame(prows)
@@ -536,6 +609,12 @@ def build_season(season: str) -> dict[str, int]:
     pa = A.player_advanced(pb, tb, ta)
     ps = A.player_totals(pa, by=["season", "team_code", "player_id"])
     ps = _add_player_extras(ps, pb, teams)
+    if with_subs < SUBS_SHARE * with_box:
+        # without substitutions nobody knows who was on the court: no plus-minus, on/off or RAPM this season
+        log.info("%s: substitutions logged in %d of %d games, so no +/-, on/off or RAPM", season, with_subs, with_box)
+        strows = []
+        ps[["plus_minus", "plus_minus_pg"]] = np.nan
+    ps = add_player_value(season, ps, pb, tb, ta, shots, pd.DataFrame(strows))
     ts = team_season(tb, ta, games_df, teams)
 
     out = {"teams": teams, "games": games_df, "team_boxscores": tb, "player_boxscores": pb, "shots": shots,
@@ -560,7 +639,50 @@ def _add_player_extras(ps: pd.DataFrame, pb: pd.DataFrame, teams: pd.DataFrame) 
     return ps.merge(teams[["team_code", "abbr", "short_name", "conf_abbr"]], on="team_code", how="left")
 
 
-SUMS = ["pts", "fgm", "fga", "fg2m", "fg2a", "fg3m", "fg3a", "ftm", "fta", "oreb", "dreb", "ast", "stl", "tov", "blk"]
+SUBS_SHARE = 0.8  # share of games that must have their substitutions logged for on-court stats
+VALUE_COLS = ["a2m", "a3m", "ows", "dws", "opts", "oopp", "oposs", "tpts", "topp", "tposs", "orapm", "drapm", "rapm",
+              "rposs"]
+
+
+def add_player_value(season: str, ps: pd.DataFrame, pb: pd.DataFrame, tb: pd.DataFrame, ta: pd.DataFrame,
+                     shots: pd.DataFrame, stints: pd.DataFrame) -> pd.DataFrame:
+    """The EuroLeague player table's extra categories, as season totals per player per team:
+
+    a2m, a3m            assisted 2- and 3-point makes (ESPN names the passer on the made shot)
+    ows, dws            win shares (elstats/winshares.py, Division I averages)
+    opts, oopp, oposs   his team's points, points allowed and possessions with him on the court (from the stints)
+    tpts, topp, tposs   the same for the whole of the games he was on the court in, so off = t − o
+    orapm, drapm, rapm, rposs   RAPM fit on every stint of the season (elstats/rapm.py) and his on-court possessions
+    """
+    from . import onoff as OO
+    from . import rapm as RA
+    from . import winshares as WS
+    key = ["team_code", "player_id"]
+    made = shots[shots["made"]]
+    ast = (made.assign(a2m=(made["shot_type"] == "2PT") & made["assist_id"].notna(),
+                       a3m=(made["shot_type"] == "3PT") & made["assist_id"].notna())
+           .groupby(key)[["a2m", "a3m"]].sum())
+    # a broken box score line (ESPN has a few) can blow up Oliver's formulas: one game is worth at most a win
+    ws = WS.player_games(season, pb, tb, ta)
+    ws[["ows", "dws"]] = ws[["ows", "dws"]].clip(-1, 1)
+    ws = ws.groupby(key)[["ows", "dws"]].sum()
+    out = ps.set_index(key).join(ast).join(ws)
+    if len(stints):
+        on, team = OO.player_games(season, stints)
+        on = on.merge(team, on=["game_code", "team_code"], how="left")
+        out = out.join(on.groupby(key)[["opts", "oopp", "oposs", "tpts", "topp", "tposs"]].sum())
+        r, lam = RA.season_rapm(season, stints)
+        out = out.join(r.rename(columns={"poss": "rposs"}).set_index("player_id"), on="player_id")
+    for c in VALUE_COLS:
+        if c not in out:
+            out[c] = np.nan
+    for c in ("a2m", "a3m"):
+        out[c] = out[c].fillna(0).astype(int)
+    return out.reset_index()
+
+
+SUMS = ["pts", "fgm", "fga", "fg2m", "fg2a", "fg3m", "fg3a", "ftm", "fta", "oreb", "dreb", "ast", "stl", "tov", "blk",
+        "reb", "pf"]
 
 
 def team_season(tb: pd.DataFrame, ta: pd.DataFrame, games: pd.DataFrame, teams: pd.DataFrame) -> pd.DataFrame:
@@ -577,7 +699,11 @@ def team_season(tb: pd.DataFrame, ta: pd.DataFrame, games: pd.DataFrame, teams: 
     rec = d.groupby("team_code").agg(games=("won", "size"), wins=("won", "sum"))
     conf = d[d["conference_game"] & (d["phase"] == "RS")].groupby("team_code").agg(
         conf_games=("won", "size"), conf_wins=("won", "sum"))
-    out = teams.set_index("team_code").join(rec).join(conf).join(agg[["pts", "opp_pts", "poss", "minutes"]]).join(m)
+    # season totals, own and the opponents' (the team stats page's Basic view), then the rates
+    out = teams.set_index("team_code").join(rec).join(conf).join(agg).join(m)
+    out["poss_pg"] = out["poss"] / out["games"]
+    out["ast100"] = 100 * out["ast"] / out["poss"]
+    out["stocks"] = (out["stl"] + out["blk"]) / out["games"]
     out[["conf_games", "conf_wins"]] = out[["conf_games", "conf_wins"]].fillna(0).astype(int)
     out = out[out["games"].fillna(0) > 0]
     out["losses"] = (out["games"] - out["wins"]).astype(int)
