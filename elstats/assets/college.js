@@ -5,6 +5,11 @@
   'use strict';
   const $ = function (id) { return document.getElementById(id); };
   const NS = 'http://www.w3.org/2000/svg';
+  // the one-line summary next to a collapsed Filters title (as on the EuroLeague pages)
+  function filterSummary(bits) {
+    const out = $('filter-summary');
+    if (out) out.textContent = bits.length ? '\u00b7 ' + bits.join(' \u00b7 ') : '';
+  }
   function el(tag, attrs, text) {
     const e = document.createElement(tag);
     if (attrs) Object.keys(attrs).forEach(function (k) { e.setAttribute(k, attrs[k]); });
@@ -227,7 +232,18 @@
       });
     }
     let rows = filtered(), cols = columns(), tbl = null;
+    // one-line summary of the active filters, shown next to the collapsed Filters title
+    function summarise() {
+      const bits = [D.label];
+      if (+conf.value >= 0) bits.push(conf.options[conf.selectedIndex].text);
+      if (+tsel.value >= 0) bits.push(tsel.options[tsel.selectedIndex].text);
+      bits.push((+$('f-games').value || 0) + '+ games', (+$('f-min').value || 0) + '+ min');
+      const q = $('f-name').value.trim();
+      if (q) bits.push('\u201c' + q + '\u201d');
+      filterSummary(bits);
+    }
     function after(shown) {
+      summarise();
       $('count').textContent = rows.length.toLocaleString() + ' players' + (shown < rows.length ? ', showing ' + shown : '');
       $('more').hidden = shown >= rows.length;
     }
@@ -333,6 +349,10 @@
         tr.hidden = (c && tr.getAttribute('data-conf') !== c) || (q && tr.cells[1].textContent.toLowerCase().indexOf(q) < 0);
       });
       if (tbl) tbl.redraw(rows());
+      const pick = $('season-pick'), bits = pick ? [pick.options[pick.selectedIndex].text] : [];
+      if (c) bits.push(conf.options[conf.selectedIndex].text);
+      if (q) bits.push('\u201c' + name.value.trim() + '\u201d');
+      filterSummary(bits);
     }
     function setView() {
       const basic = state.view === 'basic';
@@ -354,6 +374,7 @@
     if (!D.rows.length) $('view-seg').hidden = true;
     seg('view-seg', 'view'); seg('side-seg', 'side'); seg('unit-seg', 'unit');
     conf.addEventListener('change', run); name.addEventListener('input', run);
+    run();
   }
 
   // ------------------------------------------------------------------ team page
