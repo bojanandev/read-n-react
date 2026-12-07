@@ -98,7 +98,7 @@ def pick_lambda_sparse(X, y, w, games, mu) -> float:
     fold = dict(zip(ug, rng.integers(0, 5, len(ug))))
     f = np.array([fold[g] for g in games])
     best = None
-    for lam in LAMBDAS:
+    for lam in SPARSE_LAMBDAS:
         err = 0.0
         for k in range(5):
             tr, te = np.flatnonzero(f != k), np.flatnonzero(f == k)
@@ -109,6 +109,7 @@ def pick_lambda_sparse(X, y, w, games, mu) -> float:
     return best[0]
 
 
+SPARSE_LAMBDAS = [100, 200, 500, 1000, 2000, 5000]  # college: far more stints, so CV picks a lighter penalty
 SPARSE_FROM = 1500  # players: above this (college basketball has thousands), fit with sparse matrices
 
 
