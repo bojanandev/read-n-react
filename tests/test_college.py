@@ -105,6 +105,19 @@ def test_build_season_and_pages(tmp_path, monkeypatch):
     assert d["rec"][:2] == [1, 0] and len(d["shots"]) == 4 * 56  # 4 characters a shot
     assert "Auburn" in (site / "college" / "C2024" / "standings.html").read_text()
     assert (site / "assets" / "college.js").exists()
+    # the player card: a box score row per player per game, pointing into "games" and "players"
+    assert (site / "assets" / "collegecard.js").exists()
+    assert len(d["box"]) >= 5
+    for b in d["box"]:
+        assert len(b) == 2 + len(CS.BOX_COLS) and b[0] == 0 and 0 <= b[1] < len(d["players"])
+    pts = {d["players"][b[1]][0]: b[4] for b in d["box"]}
+    pb = C.load("player_boxscores", "C2024")
+    pb = pb[(pb["team_code"] == "2") & pb["did_play"]]
+    assert pts == dict(zip(pb["player_id"], pb["pts"]))
+    assert sum(pts.values()) == d["games"][0][4]
+    players = (site / "college" / "C2024" / "players.html").read_text()
+    assert "collegecard.js" in players
+    assert 'data-players="data/players.js' in (site / "college" / "C2024" / "team.html").read_text()
 
 
 def test_stints_cover_the_game():

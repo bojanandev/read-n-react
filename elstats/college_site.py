@@ -7,6 +7,7 @@
     site/college/<season>/team.html?t=<id>     one team: ratings, roster, games and shot chart (data/teams/<id>.js);
                                                without ?t= a list of every team by conference
     site/assets/college.js                     the player table, team page and shot chart
+    site/assets/collegecard.js                 the player card: click a player's name (players.html, team.html)
 
 Season codes are ``C<start year>`` (see college.py). Team ids are ESPN's.
 """
@@ -333,9 +334,10 @@ played, from the five-man stints in the play-by-play; ON/OFF = ON NET − OFF NE
 Basketball-Reference's method with Division I averages, game by game. RAPM is his effect on the scoring margin per
 100 possessions adjusted for teammates and opponents, a ridge regression over every stint of the season. +/−, on/off
 and RAPM need ESPN's substitution log, which starts with the 2025-26 season, so earlier seasons leave them out.
-{FOOT}</p></footer>
+Click a player's name for his player card: game log, trend, shot chart and percentile ranks. {FOOT}</p></footer>
 <script defer src="{data_src}"></script>
-<script defer src="../../assets/college.js"></script>"""
+<script defer src="../../assets/college.js"></script>
+<script defer src="../../assets/collegecard.js"></script>"""
     return page(f"College basketball {C.season_label(season)} player stats", body, depth=2)
 
 
@@ -357,6 +359,9 @@ def team_files(season: str) -> dict[str, dict]:
     ts = C.load("team_season", season)
     games = C.load("games", season)
     ps = C.load("player_season", season)
+    pb = C.load("player_boxscores", season)
+    pb = pb[pb["did_play"]]
+    box_by_team = {t: d for t, d in pb.groupby("team_code")}
     shots = C.load("shots", season)
     located = shots.groupby("team_code")["x"].agg(lambda v: v.notna().sum()).to_dict()
     attempts = shots.groupby("team_code").size().to_dict()
@@ -382,6 +387,7 @@ def team_files(season: str) -> dict[str, dict]:
                     int(p.fg3m), int(p.fg3a), _r100(p.fg3_pct), _r100(p.ft_pct), _r100(p.ts_pct), _r(p.usg_pct),
                     _r(p.plus_minus_pg)] for p in roster.itertuples()]
         g = games[(games["home_code"] == t) | (games["away_code"] == t)]
+        gidx = {code: i for i, code in enumerate(g["game_code"])}
         glog = []
         for x in g.itertuples():
             home = x.home_code == t
@@ -402,10 +408,28 @@ def team_files(season: str) -> dict[str, dict]:
             | {c: _r100(r[c]) for c in ("efg_pct", "opp_efg_pct", "tov_pct", "opp_tov_pct", "oreb_pct", "dreb_pct",
                                          "ft_rate", "opp_ft_rate", "fg3a_rate")},
             "rank": {"adj_net": int(r["adj_rank"])} | {c: int(v[t]) for c, v in ranks.items()},
-            "players": players, "games": glog, "league": league,
+            "players": players, "games": glog, "box": box_rows(box_by_team.get(t), gidx, pidx), "league": league,
             "fga": int(attempts.get(t, 0)), "located": int(located.get(t, 0)),
             "shots": pack_shots(own, pidx), "allowed": pack_shots(allowed, {}),
         }
+    return out
+
+
+# one row per player per game, for the player card (collegecard.js): [game index in "games", roster index] + these
+BOX_COLS = ["is_starter", "minutes", "pts", "fg2m", "fg2a", "fg3m", "fg3a", "ftm", "fta", "oreb", "dreb", "ast", "stl", "blk",
+            "tov", "pf", "pir", "plus_minus"]
+
+
+def box_rows(pb: pd.DataFrame | None, gidx: dict, pidx: dict) -> list[list]:
+    if pb is None or pb.empty:
+        return []
+    pb = pb[pb["game_code"].isin(gidx) & pb["player_id"].isin(pidx)]
+    out = []
+    for r in pb[["game_code", "player_id"] + BOX_COLS].itertuples(index=False):
+        row = [gidx[r[0]], pidx[r[1]]]
+        for v in r[2:]:
+            row.append(None if v is None or pd.isna(v) else int(round(float(v))))
+        out.append(row)
     return out
 
 
@@ -430,7 +454,7 @@ def pack_shots(s: pd.DataFrame, pidx: dict) -> str:
     return "".join(out)
 
 
-def render_team_page(season: str, seasons: list[str], ts: pd.DataFrame) -> str:
+def render_team_page(season: str, seasons: list[str], ts: pd.DataFrame, players_src: str = "data/players.js") -> str:
     """One page for every team: the script reads ?t=<id> and loads data/teams/<id>.js. Without it, a team list."""
     confs = ts.groupby(["conf_id", "conf_name"])["adj_net"].mean().reset_index().sort_values("conf_name")
     lists = []
@@ -445,7 +469,7 @@ def render_team_page(season: str, seasons: list[str], ts: pd.DataFrame) -> str:
   <h1>College basketball {C.season_label(season)} teams</h1>
   <p class="meta">Pick a team for its ratings, roster, games and shot chart.</p>
 </header>
-<main id="cb-team">
+<main id="cb-team" data-players="{players_src}">
 <div class="controls">{season_select(season, seasons, "team.html", "../")}</div>
 <div id="team-list" class="team-grid">{"".join(lists)}</div>
 <div id="team-body" hidden>
@@ -475,8 +499,10 @@ def render_team_page(season: str, seasons: list[str], ts: pd.DataFrame) -> str:
 </main>
 <footer><p>Ranks are among all {len(ts)} Division I teams. Shot zones: rim (within 4 ft of the basket), rest of
 the paint, mid-range, corner threes and above-the-break threes; Division I average is every D-I team's shots in
-that zone. Court drawn to NCAA men's dimensions (three-point line 22 ft 1¾ in). {FOOT}</p></footer>
-<script defer src="../../assets/college.js"></script>"""
+that zone. Court drawn to NCAA men's dimensions (three-point line 22 ft 1¾ in). Click a player's name for
+his player card. {FOOT}</p></footer>
+<script defer src="../../assets/college.js"></script>
+<script defer src="../../assets/collegecard.js"></script>"""
     return page(f"College basketball {C.season_label(season)} teams", body, depth=2)
 
 
@@ -503,7 +529,7 @@ def build(seasons: list[str] | None = None, site_dir: Path | None = None) -> lis
         blob = "window.CB_PLAYERS = " + json.dumps(pdata, separators=(",", ":")).replace("</", "<\\/") + ";\n"
         R.write_data_script("college-" + season, "players", out / "data" / "players.js", blob)
         pages["players.html"] = render_players(season, on_disk, R.data_src("college-" + season, "players"))
-        pages["team.html"] = render_team_page(season, on_disk, ts)
+        pages["team.html"] = render_team_page(season, on_disk, ts, R.data_src("college-" + season, "players"))
         files = team_files(season)
         old = {p.name for p in (out / "data" / "teams").glob("*.js")}
         for t, d in files.items():

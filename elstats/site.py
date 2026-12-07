@@ -178,7 +178,8 @@ def write_assets(site_dir: Path) -> None:
         (a / SE.COLLEGE_FILE).write_text(SE.college_index_js())
     except Exception as e:  # no college data on disk
         log.warning("NCAA search index not written: %s", e)
-    for js in ("teams.js", "standings.js", "players.js", "shots.js", "playercard.js", "lineups.js", "college.js"):
+    for js in ("teams.js", "standings.js", "players.js", "shots.js", "playercard.js", "lineups.js", "college.js",
+               "collegecard.js"):
         (a / js).write_text((Path(__file__).parent / "assets" / js).read_text())
     (site_dir / ".nojekyll").write_text("")
 
