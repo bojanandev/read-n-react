@@ -407,6 +407,12 @@ svg.chart .halo { paint-order: stroke; stroke: var(--bg); stroke-width: 3px; }
 .tcard-logo { width: 28px; height: 28px; object-fit: contain; flex: none; border-radius: 6px; }
 .row-logo { width: 20px; height: 20px; object-fit: contain; flex: none; border-radius: 4px; }
 .team-cell { display: inline-flex; align-items: center; gap: 6px; }
+/* college rankings (college_site.render_rankings) */
+.rk-up { color: var(--win-ink); } .rk-down { color: var(--loss-ink); }
+.rk-new { color: var(--accent); font-weight: 600; font-size: 0.85em; }
+#net-table td.q1 { font-weight: 600; }
+.poll-notes { font-size: 0.92rem; color: var(--ink-2); max-width: 80ch; }
+.poll-notes strong { color: var(--ink); }
 /* college basketball team pages (college_site.py) */
 .team-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 4px 20px; }
 .team-grid h3 { margin: 18px 0 4px; font-size: 0.95rem; }
