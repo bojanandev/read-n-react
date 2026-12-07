@@ -8,18 +8,33 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - run: |
-          mkdir out && cd out
           UA="Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124 Safari/537.36"
-          get() { curl -sL -m 30 -A "$UA" -o "$1" -w "%{http_code} %{size_download} $2\n" "$2" || echo "fail $2"; }
-          get ncaa_d1.html https://www.ncaa.com/rankings/basketball-men/d1
-          get ncaa_net.html https://www.ncaa.com/rankings/basketball-men/d1/ncaa-mens-basketball-net-rankings
-          get ncaa_ap.html https://www.ncaa.com/rankings/basketball-men/d1/associated-press
-          get ncaa_coaches.html https://www.ncaa.com/rankings/basketball-men/d1/usa-today-coaches
-          get espn_now.json "https://site.api.espn.com/apis/site/v2/sports/basketball/mens-college-basketball/rankings"
-          get espn_2025.json "https://site.api.espn.com/apis/site/v2/sports/basketball/mens-college-basketball/rankings?season=2025"
-          get core_weeks.json "https://sports.core.api.espn.com/v2/sports/basketball/leagues/mens-college-basketball/seasons/2025/types/2/weeks?limit=50"
-          get core_rank.json "https://sports.core.api.espn.com/v2/sports/basketball/leagues/mens-college-basketball/seasons/2025/types/3/weeks/1/rankings"
-          get nitty.html https://stats.ncaa.org/selection_rankings/season_divisions/17783/nitty_gritties
-          ls -la
-      - uses: actions/upload-artifact@v4
-        with: {name: probe, path: out}
+          for s in "" /ncaa-mens-basketball-net-rankings /associated-press /usa-today-coaches; do
+            echo "=========== ncaa$s"
+            curl -sL -m 30 -A "$UA" "https://www.ncaa.com/rankings/basketball-men/d1$s" > p.html
+            python3 - <<'PY'
+          import re
+          h = open("p.html").read()
+          for pat in [r"<h[1-3][^>]*>.*?</h[1-3]>", r'href="/rankings/basketball-men/d1/[^"]*"', r"[Tt]hrough [^<]{0,60}", r"<figcaption[^>]*>.*?</figcaption>", r'class="[^"]*(?:rankings|subtitle|date|updated)[^"]*"[^>]*>[^<]{0,120}']:
+              print(pat, sorted(set(re.findall(pat, h, re.S)))[:20])
+          i = h.find("<table")
+          print("TABLES", h.count("<table"))
+          print(h[i:i+2500])
+          j = h.find("</table>")
+          print("AFTER", re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", h[j:j+3000]))[:1500])
+          PY
+          done
+          echo "=========== espn"
+          curl -s "https://site.api.espn.com/apis/site/v2/sports/basketball/mens-college-basketball/rankings" > e.json
+          python3 - <<'PY'
+          import json
+          d = json.load(open("e.json"))
+          print({k: (v if k != "rankings" else len(v)) for k, v in d.items() if k != "rankings"} )
+          for r in d["rankings"]:
+              print(r.get("name"), r.get("shortName"), r.get("type"), r.get("headline"), r.get("date"), r.get("lastUpdated"), r.get("occurrence"), len(r.get("ranks", [])), len(r.get("others", [])))
+          r = d["rankings"][0]
+          print({k: v for k, v in r.items() if k not in ("ranks", "others", "droppedOut")})
+          print(json.dumps(r["ranks"][0])[:2500])
+          print(json.dumps(r.get("others", [{}])[:1])[:800])
+          print(json.dumps(r.get("droppedOut", [{}])[:1])[:400])
+          PY
