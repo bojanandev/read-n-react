@@ -1,5 +1,10 @@
-# Publishes the round-report site (site/) to GitHub Pages whenever it changes on main.
-# One-time setup: repo Settings > Pages > Build and deployment > Source: "GitHub Actions".
+# Publishes the site (site/) to GitHub Pages, served at https://readnreact.io, whenever it changes on main.
+# The daily EuroLeague refresh and the college data workflow start it too after they push new pages
+# (pushes made with GITHUB_TOKEN don't trigger workflows by themselves).
+# After deploying it checks that the live domain serves this build (site/version.json), so a deploy
+# that doesn't reach readnreact.io shows up as a failed run instead of passing silently.
+# One-time setup: repo Settings > Pages > Build and deployment > Source: "GitHub Actions",
+# Custom domain: readnreact.io (Actions deploys ignore a CNAME file, so the domain lives only in that setting).
 name: Publish round reports
 
 on:
@@ -26,6 +31,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: actions/configure-pages@v5
+      - name: Stamp the build
+        run: |
+          printf '{"commit":"%s","built":"%s","run":%s}\n' "$GITHUB_SHA" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$GITHUB_RUN_ID" > site/version.json
+          cat site/version.json
       - uses: actions/upload-pages-artifact@v3
         with:
           path: site
@@ -33,9 +42,32 @@ jobs:
   deploy:
     needs: build
     runs-on: ubuntu-latest
+    outputs:
+      url: ${{ steps.deployment.outputs.page_url }}
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - id: deployment
         uses: actions/deploy-pages@v4
+
+  # The live site (the custom domain once it's set) must serve this commit's build within a few minutes.
+  verify:
+    needs: deploy
+    runs-on: ubuntu-latest
+    steps:
+      - name: Live site serves this build
+        env:
+          URL: ${{ needs.deploy.outputs.url }}
+        run: |
+          base="${URL%/}"
+          echo "Checking $base/version.json for $GITHUB_SHA"
+          for i in $(seq 1 30); do
+            got=$(curl -fsSL -H 'Cache-Control: no-cache' "$base/version.json?t=$(date +%s)" || true)
+            if echo "$got" | grep -q "\"commit\":\"$GITHUB_SHA\""; then
+              echo "Live: $got"; exit 0
+            fi
+            echo "Attempt $i: ${got:-no answer}"; sleep 20
+          done
+          echo "::error::$base still doesn't serve commit $GITHUB_SHA after 10 minutes"
+          exit 1

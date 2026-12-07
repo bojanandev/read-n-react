@@ -8,7 +8,7 @@ name: College basketball data
 
 on:
   schedule:
-    - cron: "30 23 * * *"  # daily, after the EuroLeague refresh: new games of the current season (past ones are cached)
+    - cron: "47 23 * * *"  # daily, after the EuroLeague refresh: new games of the current season (past ones are cached)
   workflow_dispatch:
     inputs:
       seasons:
