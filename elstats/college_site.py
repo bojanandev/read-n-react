@@ -150,10 +150,13 @@ TEAM_COLS = [
     ("Adj Off", "adj_ortg", "f", "Points scored per 100 possessions, adjusted for opponents and venue"),
     ("Adj Def", "adj_drtg", "f", "Points allowed per 100 possessions, adjusted (lower is better)"),
     ("SOS", "sos", "signed", "Strength of schedule: average adjusted margin of the opponents"),
+    ("Poss", "poss_pg", "f", "Possessions per game"),
     ("Pace", "pace", "f", "Possessions per 40 minutes"),
     ("Off", "ortg", "f", "Points scored per 100 possessions"),
     ("Def", "drtg", "f", "Points allowed per 100 possessions"),
+    ("Net", "net_rtg", "signed", "Off − Def, not adjusted"),
     ("eFG%", "efg_pct", "pct", "Effective field goal %: (FGM + 0.5 × 3PM) ÷ FGA"),
+    ("TS%", "ts_pct", "pct", "True shooting %: PTS ÷ (2 × (FGA + 0.44 × FTA))"),
     ("TOV%", "tov_pct", "pct", "Turnovers per possession"),
     ("OREB%", "oreb_pct", "pct", "Share of own misses rebounded"),
     ("FT rate", "ft_rate", "pct", "Free-throw attempts per field-goal attempt"),
@@ -165,7 +168,26 @@ TEAM_COLS = [
     ("3P%", "fg3_pct", "pct", "Three-point %"),
     ("2P%", "fg2_pct", "pct", "Two-point %"),
     ("FT%", "ft_pct", "pct", "Free-throw %"),
+    ("AST%", "ast_rate", "pct", "Share of made field goals assisted"),
+    ("AST/100", "ast100", "f", "Assists per 100 possessions"),
+    ("Stocks", "stocks", "f", "Steals + blocks per game"),
 ]
+# the Basic view: season totals for the team and its opponents; college.js shows them per game or in total
+BASIC_COLS = ["games", "wins", "losses", "minutes", "pts", "fg2m", "fg2a", "fg3m", "fg3a", "ftm", "fta", "oreb", "dreb",
+              "reb", "ast", "tov", "stl", "blk", "pf"]
+
+
+def teams_basic(ts: pd.DataFrame, confs: list) -> dict:
+    """[team id, short name, conference index, own totals..., opponents' totals...] per team, for college.js."""
+    ci = {c: i for i, (c, _) in enumerate(confs)}
+    opp = [c for c in BASIC_COLS if c not in ("games", "wins", "losses", "minutes")]
+    rows = []
+    for r in ts.to_dict("records"):
+        if any(c not in r or pd.isna(r[c]) for c in BASIC_COLS + [f"opp_{c}" for c in opp]):
+            continue  # a table built before the Basic view existed
+        rows.append([r["team_code"], r["short_name"] or r["name"], ci[r["conf_id"]]]
+                    + [int(round(float(r[c]))) for c in BASIC_COLS] + [int(r[f"opp_{c}"]) for c in opp])
+    return {"cols": BASIC_COLS, "opp": opp, "rows": rows}
 
 
 def render_teams(season: str, seasons: list[str]) -> str:
@@ -181,6 +203,8 @@ def render_teams(season: str, seasons: list[str]) -> str:
                     f'{escape(r["short_name"] or r["name"])}</a></td><td>{escape(_conf_short(r["conf_name"]))}</td>'
                     f'<td class="num">{int(r["wins"])}–{int(r["losses"])}</td>{cells}</tr>')
     opts = "".join(f'<option value="{escape(str(i))}">{escape(n)}</option>' for i, n in confs)
+    basic = json.dumps(teams_basic(ts, confs) | {"confs": [str(c) for c, _ in confs]},
+                       separators=(",", ":")).replace("</", "<\\/")
     body = f"""
 {tabs("Team stats", up="../", season=season, latest=seasons[-1])}
 <header class="page-head">
@@ -188,38 +212,46 @@ def render_teams(season: str, seasons: list[str]) -> str:
   <p class="meta">All {len(ts)} Division I teams, every game of the season (postseason included), ranked by adjusted
   margin. Click a column to sort.</p>
 </header>
-<main>
+<main id="cb-teams">
 <div class="controls">
   {season_select(season, seasons, "teams.html", "../")}
   <label>Conference <select id="f-conf"><option value="">All conferences</option>{opts}</select></label>
   <label>Team <input type="search" id="f-name" placeholder="Name"></label>
 </div>
-<div class="table-wrap"><table class="sortable" id="team-table"><thead><tr><th class="num">Rank</th><th>Team</th>
+<div class="controls">
+  <div class="seg" role="group" aria-label="Table view" id="view-seg">
+    <button type="button" data-view="ratings" aria-pressed="true">Advanced</button>
+    <button type="button" data-view="basic" aria-pressed="false">Basic</button>
+  </div>
+  <div class="seg" role="group" aria-label="Whose numbers" id="side-seg" hidden>
+    <button type="button" data-side="team" aria-pressed="true">Team</button>
+    <button type="button" data-side="opp" aria-pressed="false">Opponents</button>
+  </div>
+  <div class="seg" role="group" aria-label="Units" id="unit-seg" hidden>
+    <button type="button" data-unit="game" aria-pressed="true">Per game</button>
+    <button type="button" data-unit="total" aria-pressed="false">Totals</button>
+  </div>
+</div>
+<div class="table-wrap" id="basic-wrap" hidden><table class="tsort" id="basic-table"></table></div>
+<div class="table-wrap" id="ratings-wrap"><table class="sortable" id="team-table"><thead><tr><th class="num">Rank</th><th>Team</th>
 <th>Conference</th><th class="num">W–L</th>{head}</tr></thead><tbody>{"".join(rows)}</tbody></table></div>
 </main>
 <footer><p>{FOOT} Four factors: shooting (eFG%), turnovers (TOV%), offensive rebounds (OREB%) and free throws
-(FT rate), for the team and its opponents.</p></footer>
-<script>
-(function () {{
-  var conf = document.getElementById('f-conf'), name = document.getElementById('f-name');
-  function run() {{
-    var c = conf.value, q = name.value.trim().toLowerCase();
-    document.querySelectorAll('#team-table tbody tr').forEach(function (tr) {{
-      tr.hidden = (c && tr.getAttribute('data-conf') !== c) || (q && tr.cells[1].textContent.toLowerCase().indexOf(q) < 0);
-    }});
-  }}
-  conf.addEventListener('change', run); name.addEventListener('input', run);
-}})();
-</script>"""
+(FT rate), for the team and its opponents. Basic: the box score totals of the team, or of its opponents, per game or
+for the season. Same categories as the EuroLeague team stats, without fouls drawn (ESPN doesn't record them).</p></footer>
+<script>window.CB_TEAMS = {basic};</script>
+<script defer src="../../assets/college.js"></script>"""
     return page(f"College basketball {C.season_label(season)} team stats", body, depth=2)
 
 
 # --------------------------------------------------------------------------
 # Players
 # --------------------------------------------------------------------------
-PLAYER_COLS = ["games", "starts", "minutes_pg", "pts_pg", "reb_pg", "ast_pg", "stl_pg", "blk_pg", "fg_pct",
-               "fg3m", "fg3a", "fg3_pct", "ft_pct", "ts_pct", "efg_pct", "usg_pct", "tov_pct", "pts_per40",
-               "pir_pg", "plus_minus_pg", "pts", "reb", "ast", "minutes"]
+# season totals per player; players.js works out every per-game, per-40 and rate column from them
+PLAYER_COLS = ["games", "starts", "minutes", "pts", "fg2m", "fg2a", "fg3m", "fg3a", "ftm", "fta", "oreb", "dreb", "ast",
+               "stl", "blk", "tov", "pf", "pir", "plus_minus", "usage_poss", "team_usage_poss_on"] + C.VALUE_COLS
+DECIMALS = {"minutes": 1, "usage_poss": 1, "team_usage_poss_on": 1, "ows": 3, "dws": 3, "oposs": 1, "tposs": 1,
+            "orapm": 2, "drapm": 2, "rapm": 2, "rposs": 0}
 
 
 def players_data(season: str) -> dict:
@@ -227,6 +259,9 @@ def players_data(season: str) -> dict:
     ts = C.load("team_season", season)[["team_code", "short_name", "conf_id", "conf_name"]]
     ps = ps.merge(ts, on="team_code", how="inner", suffixes=("", "_t"))  # Division I teams only
     ps = ps[ps["minutes"] > 0].sort_values("pts", ascending=False)
+    for c in C.VALUE_COLS:  # tables built before these categories existed
+        if c not in ps:
+            ps[c] = np.nan
     teams = sorted(set(ps["team_code"]), key=lambda t: ts.set_index("team_code").loc[t, "short_name"])
     tidx = {t: i for i, t in enumerate(teams)}
     tinfo = ts.set_index("team_code")
@@ -237,12 +272,12 @@ def players_data(season: str) -> dict:
         vals = []
         for c in PLAYER_COLS:
             v = r.get(c)
-            if v is None or (isinstance(v, float) and np.isnan(v)):
+            if v is None or pd.isna(v):
                 vals.append(None)
-            elif c.endswith("_pct") and c not in ("usg_pct", "tov_pct"):
-                vals.append(round(100 * float(v), 1))
+            elif c in DECIMALS and DECIMALS[c]:
+                vals.append(round(float(v), DECIMALS[c]))
             else:
-                vals.append(round(float(v), 1))
+                vals.append(int(round(float(v))))
         rows.append([r["player_id"], r["player_name"], tidx[r["team_code"]], r.get("position") or ""] + vals)
     return {"season": season, "label": C.season_label(season), "cols": PLAYER_COLS, "rows": rows,
             "teams": [[t, tinfo.loc[t, "short_name"], cidx[tinfo.loc[t, "conf_id"]]] for t in teams],
@@ -268,13 +303,34 @@ def render_players(season: str, seasons: list[str], data_src: str) -> str:
   <label>Player <input type="search" id="f-name" placeholder="Name"></label>
   <span class="muted" id="count"></span>
 </div>
+<div class="controls">
+  <div class="seg" role="group" aria-label="Table view" id="view-seg">
+    <button type="button" data-view="basic" aria-pressed="true">Basic</button>
+    <button type="button" data-view="shooting" aria-pressed="false">Shooting</button>
+    <button type="button" data-view="advanced" aria-pressed="false">Advanced</button>
+    <button type="button" data-view="creation" aria-pressed="false" title="Assisted and unassisted makes: who creates his own shot">Creation</button>
+  </div>
+  <div class="seg" role="group" aria-label="Units" id="unit-seg">
+    <button type="button" data-unit="game" aria-pressed="true">Per game</button>
+    <button type="button" data-unit="total" aria-pressed="false">Totals</button>
+    <button type="button" data-unit="per40" aria-pressed="false">Per 40 min.</button>
+  </div>
+  <button type="button" class="link-btn" id="csv">Download CSV</button>
+</div>
 <div class="table-wrap"><table class="tsort" id="player-table"></table></div>
 <div class="controls"><button type="button" class="link-btn" id="more">Show more</button></div>
 <noscript><p>This page needs JavaScript to show the table.</p></noscript>
 </main>
-<footer><p>TS% = points ÷ (2 × (FGA + 0.44 × FTA)). USG% = share of the team's possessions a player uses while on
-the court. TOV% = turnovers per possession used. Eff = points + rebounds + assists + steals + blocks − missed shots
-− turnovers − fouls. +/- is the on-court point margin, from the play-by-play substitutions. {FOOT}</p></footer>
+<footer><p>Same categories as the EuroLeague player table, without clutch stats. PIR = points + rebounds + assists +
+steals + blocks − missed shots − turnovers − fouls (ESPN doesn't record fouls drawn or shots blocked against a
+player, which the EuroLeague's PIR also counts). USG% = share of team possessions a player used while on court:
+(FGA + 0.44 × FTA + TOV) ÷ the team's total while he played. TS% = PTS ÷ (2 × (FGA + 0.44 × FTA)).
+eFG% = (FGM + 0.5 × 3PM) ÷ FGA. FT rate = FTA per 100 FGA. +/− is the on-court point margin, from the
+play-by-play substitutions. A make is assisted when ESPN's play-by-play names a passer on it. On/off: the team's
+points scored and allowed per 100 possessions with him on the court (ON) and on the bench (OFF), in the games he
+played, from the five-man stints in the play-by-play; ON/OFF = ON NET − OFF NET. Win shares (WS) follow
+Basketball-Reference's method with Division I averages, game by game. RAPM is his effect on the scoring margin per
+100 possessions adjusted for teammates and opponents, a ridge regression over every stint of the season. {FOOT}</p></footer>
 <script defer src="{data_src}"></script>
 <script defer src="../../assets/college.js"></script>"""
     return page(f"College basketball {C.season_label(season)} player stats", body, depth=2)

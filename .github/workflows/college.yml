@@ -2,7 +2,8 @@
 # and the college pages in site/college/, and commits them to the branch it runs on.
 # Run it from the Actions tab ("College basketball data" > Run workflow). Each season runs in its own job;
 # a season takes about 25 minutes the first time (about 6,000 games), a few minutes once cached.
-# Daily it picks up the current season's new games.
+# Daily it picks up the current season's new games. The build reads the cached play-by-play for on/off and RAPM
+# (five-man stints), so every season is rebuilt from its cache, not only the current one.
 name: College basketball data
 
 on:
