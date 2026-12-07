@@ -91,17 +91,18 @@
   const btn = document.querySelector('.search-btn');
   if (!btn) return;
   const root = btn.getAttribute('data-root') || '';
+  const label = btn.getAttribute('data-label') || 'Search players and teams';
   let dlg, input, list, status, hits = [], active = -1, loading = false;
   function fold(s) { return s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase(); }
   function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
   function build() {
     dlg = el('dialog', 'search-dlg');
-    dlg.setAttribute('aria-label', 'Search players and teams');
+    dlg.setAttribute('aria-label', label);
     const box = el('div', 'search-box');
     input = el('input');
-    input.type = 'search'; input.placeholder = 'Search players and teams'; input.autocomplete = 'off';
+    input.type = 'search'; input.placeholder = label; input.autocomplete = 'off';
     input.setAttribute('role', 'combobox'); input.setAttribute('aria-controls', 'search-results');
-    input.setAttribute('aria-expanded', 'true'); input.setAttribute('aria-label', 'Search players and teams');
+    input.setAttribute('aria-expanded', 'true'); input.setAttribute('aria-label', label);
     const close = el('button', 'search-close', 'Esc'); close.type = 'button'; close.setAttribute('aria-label', 'Close search');
     close.addEventListener('click', function () { dlg.close(); });
     box.appendChild(input); box.appendChild(close);
@@ -136,16 +137,19 @@
   function index() {
     if (items) return items;
     const X = window.EL_SEARCH, seasons = X.seasons;
+    // where results link to, from data-root: EuroLeague pages by default, the NCAA index brings its own
+    const U = X.urls || { team: '{s}/team-{c}.html', player: '{s}/players.html#player-{p}' };
+    const url = function (tpl, s, k, v) { return root + tpl.replace('{s}', s).replace('{' + k + '}', encodeURIComponent(v)); };
     items = [];
     X.teams.forEach(function (t) {
       const s = seasons[t[3]];
       items.push({ kind: 'Team', name: t[2] === t[1] ? t[1] : t[1] + ' \u00b7 ' + t[2], key: fold(t[1] + ' ' + t[2] + ' ' + t[0]),
-        meta: t[3] ? 'Last in ' + s[1] : s[1], href: root + s[0] + '/team-' + t[0] + '.html', rank: 0, season: t[3] });
+        meta: t[3] ? 'Last in ' + s[1] : s[1], href: url(U.team, s[0], 'c', t[0]), rank: 0, season: t[3] });
     });
     X.players.forEach(function (p) {
       const s = seasons[p[2]];
       items.push({ kind: 'Player', name: p[0], key: fold(p[0]), meta: p[3] + ' \u00b7 ' + s[1] + (p[4] > 1 ? ' \u00b7 ' + p[4] + ' seasons' : ''),
-        href: root + s[0] + '/players.html#player-' + encodeURIComponent(p[1]), rank: 1, season: p[2] });
+        href: url(U.player, s[0], 'p', p[1]), rank: 1, season: p[2] });
     });
     return items;
   }
