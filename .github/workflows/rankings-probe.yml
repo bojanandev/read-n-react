@@ -9,32 +9,14 @@ jobs:
     steps:
       - run: |
           UA="Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124 Safari/537.36"
-          for s in "" /ncaa-mens-basketball-net-rankings /associated-press /usa-today-coaches; do
-            echo "=========== ncaa$s"
-            curl -sL -m 30 -A "$UA" "https://www.ncaa.com/rankings/basketball-men/d1$s" > p.html
-            python3 - <<'PY'
-          import re
-          h = open("p.html").read()
-          for pat in [r"<h[1-3][^>]*>.*?</h[1-3]>", r'href="/rankings/basketball-men/d1/[^"]*"', r"[Tt]hrough [^<]{0,60}", r"<figcaption[^>]*>.*?</figcaption>", r'class="[^"]*(?:rankings|subtitle|date|updated)[^"]*"[^>]*>[^<]{0,120}']:
-              print(pat, sorted(set(re.findall(pat, h, re.S)))[:20])
-          i = h.find("<table")
-          print("TABLES", h.count("<table"))
-          print(h[i:i+2500])
-          j = h.find("</table>")
-          print("AFTER", re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", h[j:j+3000]))[:1500])
-          PY
-          done
-          echo "=========== espn"
-          curl -s "https://site.api.espn.com/apis/site/v2/sports/basketball/mens-college-basketball/rankings" > e.json
+          curl -sL -m 30 -A "$UA" "https://www.ncaa.com/rankings/basketball-men/d1/ncaa-mens-basketball-net-rankings" > p.html
+          curl -s "https://site.api.espn.com/apis/v2/sports/basketball/mens-college-basketball/standings?season=2027" > s.json
           python3 - <<'PY'
-          import json
-          d = json.load(open("e.json"))
-          print({k: (v if k != "rankings" else len(v)) for k, v in d.items() if k != "rankings"} )
-          for r in d["rankings"]:
-              print(r.get("name"), r.get("shortName"), r.get("type"), r.get("headline"), r.get("date"), r.get("lastUpdated"), r.get("occurrence"), len(r.get("ranks", [])), len(r.get("others", [])))
-          r = d["rankings"][0]
-          print({k: v for k, v in r.items() if k not in ("ranks", "others", "droppedOut")})
-          print(json.dumps(r["ranks"][0])[:2500])
-          print(json.dumps(r.get("others", [{}])[:1])[:800])
-          print(json.dumps(r.get("droppedOut", [{}])[:1])[:400])
+          import re, json, html
+          h = open("p.html").read()
+          rows = re.findall(r"<tr>(.*?)</tr>", h, re.S)
+          print("NETNAMES", json.dumps([[html.unescape(re.sub(r"\s+"," ",c).strip()) for c in re.findall(r"<td>(.*?)</td>", r, re.S)][1:4:2] for r in rows[1:]]))
+          print("MENU", re.findall(r'<option[^>]*value="([^"]*)"[^>]*>([^<]*)', h))
+          s = json.load(open("s.json"))
+          print("ESPN", json.dumps([[e["team"]["id"], e["team"].get("location"), e["team"].get("shortDisplayName"), e["team"].get("nickname")] for c in s["children"] for e in c["standings"]["entries"]]))
           PY
