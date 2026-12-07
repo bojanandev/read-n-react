@@ -1,0 +1,25 @@
+name: Rankings probe (scratch)
+on:
+  push:
+    branches: [claude/project-thread-4dt5oq]
+    paths: [".github/workflows/rankings-probe.yml"]
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          mkdir out && cd out
+          UA="Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124 Safari/537.36"
+          get() { curl -sL -m 30 -A "$UA" -o "$1" -w "%{http_code} %{size_download} $2\n" "$2" || echo "fail $2"; }
+          get ncaa_d1.html https://www.ncaa.com/rankings/basketball-men/d1
+          get ncaa_net.html https://www.ncaa.com/rankings/basketball-men/d1/ncaa-mens-basketball-net-rankings
+          get ncaa_ap.html https://www.ncaa.com/rankings/basketball-men/d1/associated-press
+          get ncaa_coaches.html https://www.ncaa.com/rankings/basketball-men/d1/usa-today-coaches
+          get espn_now.json "https://site.api.espn.com/apis/site/v2/sports/basketball/mens-college-basketball/rankings"
+          get espn_2025.json "https://site.api.espn.com/apis/site/v2/sports/basketball/mens-college-basketball/rankings?season=2025"
+          get core_weeks.json "https://sports.core.api.espn.com/v2/sports/basketball/leagues/mens-college-basketball/seasons/2025/types/2/weeks?limit=50"
+          get core_rank.json "https://sports.core.api.espn.com/v2/sports/basketball/leagues/mens-college-basketball/seasons/2025/types/3/weeks/1/rankings"
+          get nitty.html https://stats.ncaa.org/selection_rankings/season_divisions/17783/nitty_gritties
+          ls -la
+      - uses: actions/upload-artifact@v4
+        with: {name: probe, path: out}
