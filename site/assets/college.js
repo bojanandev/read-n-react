@@ -69,12 +69,13 @@
   }
 
   // ------------------------------------------------------------------ player stats page
+  // Season totals per player (data/players.js); the same views, units and categories as the EuroLeague
+  // player table: Basic, Shooting, Advanced (with on/off, win shares and RAPM) and Creation.
   function playersPage() {
     const D = window.CB_PLAYERS;
     if (!D) return;
     const ci = {};
     D.cols.forEach(function (c, i) { ci[c] = i + 4; });
-    const g = function (c) { return function (r) { return r[ci[c]]; }; };
     const team = function (r) { return D.teams[r[2]]; };
     const conf = $('f-conf'), tsel = $('f-team');
     D.confs.forEach(function (c, i) { conf.appendChild(el('option', { value: i }, c)); });
@@ -85,50 +86,255 @@
       D.teams.forEach(function (t, i) { if (c < 0 || t[2] === c) tsel.appendChild(el('option', { value: i }, t[1])); });
     }
     teamOptions();
-    const cols = [
+    const state = { view: 'basic', unit: 'game' };
+    const div = function (a, b) { return b ? a / b : NaN; };
+    const n = function (r, k) { const v = r[ci[k]]; return v == null ? NaN : v; };
+    const OFF_MIN = 25;  // fewest bench possessions for an off rating
+    // derived totals and rates, from the season totals
+    const X = {
+      reb: function (r) { return n(r, 'oreb') + n(r, 'dreb'); },
+      fgm: function (r) { return n(r, 'fg2m') + n(r, 'fg3m'); },
+      fga: function (r) { return n(r, 'fg2a') + n(r, 'fg3a'); },
+      afgm: function (r) { return n(r, 'a2m') + n(r, 'a3m'); },
+      u2m: function (r) { return n(r, 'fg2m') - n(r, 'a2m'); },
+      u3m: function (r) { return n(r, 'fg3m') - n(r, 'a3m'); },
+      ufgm: function (r) { return X.fgm(r) - X.afgm(r); },
+      ws: function (r) { return n(r, 'ows') + n(r, 'dws'); },
+    };
+    const M = {
+      fgp: function (r) { return 100 * div(X.fgm(r), X.fga(r)); },
+      fg2p: function (r) { return 100 * div(n(r, 'fg2m'), n(r, 'fg2a')); },
+      fg3p: function (r) { return 100 * div(n(r, 'fg3m'), n(r, 'fg3a')); },
+      ftp: function (r) { return 100 * div(n(r, 'ftm'), n(r, 'fta')); },
+      efg: function (r) { return 100 * div(X.fgm(r) + 0.5 * n(r, 'fg3m'), X.fga(r)); },
+      ts: function (r) { return 100 * div(n(r, 'pts'), 2 * (X.fga(r) + 0.44 * n(r, 'fta'))); },
+      usg: function (r) { return 100 * div(n(r, 'usage_poss'), n(r, 'team_usage_poss_on')); },
+      fg3ar: function (r) { return 100 * div(n(r, 'fg3a'), X.fga(r)); },
+      ftr: function (r) { return 100 * div(n(r, 'fta'), X.fga(r)); },
+      asttov: function (r) { return div(n(r, 'ast'), n(r, 'tov')); },
+      pts40: function (r) { return 40 * div(n(r, 'pts'), n(r, 'minutes')); },
+      reb40: function (r) { return 40 * div(X.reb(r), n(r, 'minutes')); },
+      ast40: function (r) { return 40 * div(n(r, 'ast'), n(r, 'minutes')); },
+      pir40: function (r) { return 40 * div(n(r, 'pir'), n(r, 'minutes')); },
+      ufgp: function (r) { return 100 * div(X.ufgm(r), X.fgm(r)); },
+      a2p: function (r) { return 100 * div(n(r, 'a2m'), n(r, 'fg2m')); },
+      a3p: function (r) { return 100 * div(n(r, 'a3m'), n(r, 'fg3m')); },
+      onnet: function (r) { return 100 * div(n(r, 'opts') - n(r, 'oopp'), n(r, 'oposs')); },
+      offnet: function (r) {
+        const p = n(r, 'tposs') - n(r, 'oposs');
+        return p < OFF_MIN ? NaN : 100 * div(n(r, 'tpts') - n(r, 'opts') - (n(r, 'topp') - n(r, 'oopp')), p);
+      },
+      swing: function (r) { return M.onnet(r) - M.offnet(r); },
+      ws40: function (r) { return 40 * div(X.ws(r), n(r, 'minutes')); },
+      orapm: function (r) { return n(r, 'orapm'); },
+      drapm: function (r) { return n(r, 'drapm'); },
+      rapm: function (r) { return n(r, 'rapm'); },
+    };
+    // [key, label, kind, tip]; kind: count follows the unit, int/min fixed, pct/rate/ratio/signed computed
+    const COMMON = [['games', 'GP', 'int', 'Games played'], ['starts', 'GS', 'int', 'Games started'], ['minutes', 'MIN', 'min', 'Minutes']];
+    const has = function (c) { return D.rows.some(function (r) { return r[ci[c]] != null; }); };
+    const VIEWS = {
+      basic: COMMON.concat([['pts', 'PTS', 'count'], ['reb', 'REB', 'count'], ['oreb', 'OREB', 'count'],
+        ['dreb', 'DREB', 'count'], ['ast', 'AST', 'count'], ['stl', 'STL', 'count'], ['blk', 'BLK', 'count'],
+        ['tov', 'TOV', 'count'], ['pf', 'PF', 'count', 'Fouls committed'],
+        ['pir', 'PIR', 'count', 'Performance index rating (without fouls drawn and shots blocked, which ESPN doesn’t give)'],
+        ['plus_minus', '+/−', 'csigned', 'Plus-minus: on-court point margin']]),
+      shooting: COMMON.concat([['fgm', 'FGM', 'count'], ['fga', 'FGA', 'count'], ['fgp', 'FG%', 'pct'],
+        ['fg2m', '2PM', 'count'], ['fg2a', '2PA', 'count'], ['fg2p', '2P%', 'pct'],
+        ['fg3m', '3PM', 'count'], ['fg3a', '3PA', 'count'], ['fg3p', '3P%', 'pct'],
+        ['ftm', 'FTM', 'count'], ['fta', 'FTA', 'count'], ['ftp', 'FT%', 'pct'],
+        ['efg', 'eFG%', 'pct'], ['ts', 'TS%', 'pct']]),
+      advanced: COMMON.concat([['usg', 'USG%', 'pct', 'Share of team possessions used while on court'],
+        ['ts', 'TS%', 'pct'], ['efg', 'eFG%', 'pct'], ['fg3ar', '3PA RATE', 'pct', 'Share of shots from three, %'],
+        ['ftr', 'FT RATE', 'pct', 'FTA per 100 FGA'], ['asttov', 'AST/TOV', 'ratio'],
+        ['pts40', 'PTS/40', 'pct', 'Points per 40 minutes'], ['reb40', 'REB/40', 'pct'], ['ast40', 'AST/40', 'pct'],
+        ['pir40', 'PIR/40', 'pct', 'PIR per 40 minutes']]),
+      creation: COMMON.concat([['fgm', 'FGM', 'count'], ['afgm', 'AST’D', 'count', 'Assisted field goals made'],
+        ['ufgm', 'UNAST', 'count', 'Unassisted field goals made: he created the shot himself'],
+        ['ufgp', 'UNAST%', 'pct', 'Share of his field goals made that were unassisted'],
+        ['fg2m', '2PM', 'count'], ['u2m', 'UNAST 2PM', 'count', 'Unassisted 2-pointers made'],
+        ['a2p', 'AST’D 2PM%', 'pct', 'Share of his 2-pointers made that were assisted'],
+        ['fg3m', '3PM', 'count'], ['u3m', 'UNAST 3PM', 'count', 'Unassisted 3-pointers made'],
+        ['a3p', 'AST’D 3PM%', 'pct', 'Share of his 3-pointers made that were assisted'],
+        ['ast', 'AST', 'count', 'Assists he gave']]),
+    };
+    if (has('oposs')) VIEWS.advanced = VIEWS.advanced.concat([
+      ['onnet', 'ON NET', 'signed', 'Team net rating per 100 possessions with him on the court'],
+      ['offnet', 'OFF NET', 'signed', 'Team net rating per 100 possessions with him on the bench, in the games he played'],
+      ['swing', 'ON/OFF', 'signed', 'On/off swing: ON NET − OFF NET. How much better his team is with him on the court']]);
+    if (has('ows')) VIEWS.advanced = VIEWS.advanced.concat([
+      ['ws', 'WS', 'ws', 'Win shares: wins he produced, offense plus defense (OWS + DWS), season total'],
+      ['ws40', 'WS/40', 'ws40', 'Win shares per 40 minutes; 0.090 is about average']]);
+    if (has('rapm')) VIEWS.advanced = VIEWS.advanced.concat([
+      ['orapm', 'O-RAPM', 'signed', 'Points per 100 possessions he adds on offense, adjusted for teammates and opponents'],
+      ['drapm', 'D-RAPM', 'signed', 'Points per 100 possessions he saves on defense, adjusted for teammates and opponents'],
+      ['rapm', 'RAPM', 'signed', 'O-RAPM + D-RAPM: his effect on the scoring margin per 100 possessions']]);
+    if (!has('a2m')) delete VIEWS.creation;
+    Array.prototype.forEach.call(document.querySelectorAll('#view-seg button'), function (b) {
+      if (!VIEWS[b.getAttribute('data-view')]) b.hidden = true;
+    });
+    function value(r, c) {
+      const k = c[0], kind = c[2];
+      if (M[k]) return M[k](r);
+      const v = X[k] ? X[k](r) : n(r, k);
+      if (kind === 'int' || kind === 'ws') return v;
+      if (kind === 'min') return state.unit === 'total' ? v : state.unit === 'per40' ? v : div(v, n(r, 'games'));
+      if (state.unit === 'total') return v;
+      if (state.unit === 'per40') return 40 * div(v, n(r, 'minutes'));
+      return div(v, n(r, 'games'));
+    }
+    function show(v, kind) {
+      if (v == null || isNaN(v)) return '–';
+      if (kind === 'int') return String(v);
+      if (kind === 'ratio') return v.toFixed(2);
+      if (kind === 'ws') return v.toFixed(1);
+      if (kind === 'ws40') return v.toFixed(3);
+      if (kind === 'signed' || kind === 'csigned') return signed(v);
+      if (kind === 'min' && state.unit === 'total') return Math.round(v).toLocaleString();
+      if (kind === 'count' && state.unit === 'total') return Math.round(v).toLocaleString();
+      return fmt(v);
+    }
+    const LEAD = [
       { h: 'Player', v: function (r) { return r[1]; }, text: true },
       { h: 'Team', v: function (r) { return team(r)[1]; }, text: true,
         f: function (r) { return el('a', { href: 'team.html?t=' + team(r)[0] }, team(r)[1]); } },
       { h: 'Conf', v: function (r) { return D.confs[team(r)[2]]; }, text: true },
       { h: 'Pos', v: function (r) { return r[3]; }, text: true },
-      { h: 'G', v: g('games'), num: true, f: function (r) { return r[ci.games]; } },
-      { h: 'MPG', v: g('minutes_pg'), num: true, f: function (r) { return fmt(r[ci.minutes_pg]); } },
-      { h: 'PPG', v: g('pts_pg'), num: true, f: function (r) { return fmt(r[ci.pts_pg]); } },
-      { h: 'RPG', v: g('reb_pg'), num: true, f: function (r) { return fmt(r[ci.reb_pg]); } },
-      { h: 'APG', v: g('ast_pg'), num: true, f: function (r) { return fmt(r[ci.ast_pg]); } },
-      { h: 'SPG', v: g('stl_pg'), num: true, f: function (r) { return fmt(r[ci.stl_pg]); } },
-      { h: 'BPG', v: g('blk_pg'), num: true, f: function (r) { return fmt(r[ci.blk_pg]); } },
-      { h: 'FG%', v: g('fg_pct'), num: true, f: function (r) { return fmt(r[ci.fg_pct]); } },
-      { h: '3PM', v: g('fg3m'), num: true, f: function (r) { return fmt(r[ci.fg3m], 0); } },
-      { h: '3P%', v: g('fg3_pct'), num: true, f: function (r) { return fmt(r[ci.fg3_pct]); } },
-      { h: 'FT%', v: g('ft_pct'), num: true, f: function (r) { return fmt(r[ci.ft_pct]); } },
-      { h: 'TS%', v: g('ts_pct'), num: true, f: function (r) { return fmt(r[ci.ts_pct]); }, tip: 'True shooting %' },
-      { h: 'USG%', v: g('usg_pct'), num: true, f: function (r) { return fmt(r[ci.usg_pct]); }, tip: 'Usage rate' },
-      { h: 'TOV%', v: g('tov_pct'), num: true, f: function (r) { return fmt(r[ci.tov_pct]); }, tip: 'Turnovers per possession used' },
-      { h: 'Pts/40', v: g('pts_per40'), num: true, f: function (r) { return fmt(r[ci.pts_per40]); } },
-      { h: 'Eff', v: g('pir_pg'), num: true, f: function (r) { return fmt(r[ci.pir_pg]); }, tip: 'Efficiency per game' },
-      { h: '+/-', v: g('plus_minus_pg'), num: true, f: function (r) { return signed(r[ci.plus_minus_pg]); }, tip: 'On-court margin per game' },
     ];
+    function columns() {
+      return LEAD.concat(VIEWS[state.view].map(function (c) {
+        return { h: c[1], tip: c[3], num: true, key: c[0], kind: c[2],
+          v: function (r) { const x = value(r, c); return isNaN(x) ? null : x; },
+          f: function (r) { return show(value(r, c), c[2]); } };
+      }));
+    }
+    const SORT = { basic: 'pts', shooting: 'fgm', advanced: 'usg', creation: 'ufgm' };
+    function sortIndex(cols) { for (let i = 0; i < cols.length; i++) if (cols[i].key === SORT[state.view]) return i; return 4; }
     let limit = 100;
     function filtered() {
       const c = +conf.value, t = +tsel.value, mg = +$('f-games').value || 0, mm = +$('f-min').value || 0;
       const q = $('f-name').value.trim().toLowerCase();
       return D.rows.filter(function (r) {
-        return (c < 0 || team(r)[2] === c) && (t < 0 || r[2] === t) && r[ci.games] >= mg && (r[ci.minutes_pg] || 0) >= mm
-          && (!q || r[1].toLowerCase().indexOf(q) >= 0);
+        return (c < 0 || team(r)[2] === c) && (t < 0 || r[2] === t) && r[ci.games] >= mg
+          && div(r[ci.minutes] || 0, r[ci.games]) >= mm && (!q || r[1].toLowerCase().indexOf(q) >= 0);
       });
     }
-    let rows = filtered();
-    const tbl = table($('player-table'), cols, rows, {
-      sort: 6, limit: limit, after: function (shown) {
-        $('count').textContent = rows.length.toLocaleString() + ' players' + (shown < rows.length ? ', showing ' + shown : '');
-        $('more').hidden = shown >= rows.length;
-      } });
+    let rows = filtered(), cols = columns(), tbl = null;
+    function after(shown) {
+      $('count').textContent = rows.length.toLocaleString() + ' players' + (shown < rows.length ? ', showing ' + shown : '');
+      $('more').hidden = shown >= rows.length;
+    }
+    function rebuild() {
+      cols = columns();
+      $('unit-seg').hidden = state.view === 'advanced';
+      tbl = table($('player-table'), cols, rows, { sort: sortIndex(cols), limit: limit, after: after });
+    }
+    rebuild();
     function run() { limit = 100; rows = filtered(); tbl.redraw(rows, limit); }
     conf.addEventListener('change', function () { teamOptions(); run(); });
     tsel.addEventListener('change', run);
     ['f-games', 'f-min', 'f-name'].forEach(function (id) { $(id).addEventListener('input', run); });
     $('more').addEventListener('click', function () { limit += 200; tbl.redraw(null, limit); });
+    function seg(id, key) {
+      Array.prototype.forEach.call(document.querySelectorAll('#' + id + ' button'), function (b) {
+        b.addEventListener('click', function () {
+          state[key] = b.getAttribute('data-' + key);
+          Array.prototype.forEach.call(document.querySelectorAll('#' + id + ' button'), function (o) {
+            o.setAttribute('aria-pressed', String(o === b));
+          });
+          if (key === 'view') rebuild(); else tbl.redraw();
+        });
+      });
+    }
+    seg('view-seg', 'view'); seg('unit-seg', 'unit');
+    $('csv').addEventListener('click', function () {
+      const q = function (s) { s = String(s); return /[",\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
+      const lines = [cols.map(function (c) { return q(c.h); }).join(',')];
+      rows.forEach(function (r) {
+        lines.push(cols.map(function (c) { const o = c.f ? c.f(r) : c.v(r); return q(o instanceof Node ? o.textContent : o == null ? '' : o); }).join(','));
+      });
+      const a = el('a', { href: URL.createObjectURL(new Blob([lines.join('\n')], { type: 'text/csv' })),
+        download: 'ncaa-' + D.label + '-players-' + state.view + (state.view === 'advanced' ? '' : '-' + state.unit) + '.csv' });
+      document.body.appendChild(a); a.click(); a.remove();
+    });
+  }
+
+  // ------------------------------------------------------------------ team stats page
+  // Advanced (the server-drawn ratings table) and Basic (box score totals of the team or its opponents,
+  // per game or for the season, from window.CB_TEAMS), with the conference and name filters on both.
+  function teamsPage() {
+    const D = window.CB_TEAMS || { cols: [], opp: [], rows: [], confs: [] };
+    const conf = $('f-conf'), name = $('f-name');
+    const state = { view: 'ratings', side: 'team', unit: 'game' };
+    const ci = {}, oi = {};
+    D.cols.forEach(function (c, i) { ci[c] = i + 3; });
+    D.opp.forEach(function (c, i) { oi[c] = i + 3 + D.cols.length; });
+    const div = function (a, b) { return b ? a / b : NaN; };
+    function raw(r, k) {  // the selected side's total
+      if (k === 'games' || k === 'wins' || k === 'losses' || k === 'minutes') return r[ci[k]];
+      if (k === 'opp_pts') return state.side === 'team' ? r[oi.pts] : r[ci.pts];
+      return state.side === 'team' ? r[ci[k]] : r[oi[k]];
+    }
+    const pct = function (m, a) { return function (r) { return 100 * div(raw(r, m), raw(r, a)); }; };
+    const COLS = [['games', 'GP', 'int'], ['wins', 'W', 'int'], ['losses', 'L', 'int'], ['minutes', 'MIN', 'count'],
+      ['pts', 'PTS', 'count'], ['opp_pts', 'OPP PTS', 'count', 'Points by the other side'],
+      ['diff', '+/−', 'signed', 'Point difference'],
+      ['fg2m', '2PM', 'count'], ['fg2a', '2PA', 'count'], ['fg2p', '2P%', 'pct', null, pct('fg2m', 'fg2a')],
+      ['fg3m', '3PM', 'count'], ['fg3a', '3PA', 'count'], ['fg3p', '3P%', 'pct', null, pct('fg3m', 'fg3a')],
+      ['ftm', 'FTM', 'count'], ['fta', 'FTA', 'count'], ['ftp', 'FT%', 'pct', null, pct('ftm', 'fta')],
+      ['oreb', 'OREB', 'count'], ['dreb', 'DREB', 'count'], ['reb', 'REB', 'count'],
+      ['ast', 'AST', 'count'], ['tov', 'TOV', 'count'], ['stl', 'STL', 'count'], ['blk', 'BLK', 'count'],
+      ['pf', 'PF', 'count', 'Fouls committed']];
+    function value(r, c) {
+      if (c[4]) return c[4](r);
+      let v = c[0] === 'diff' ? raw(r, 'pts') - raw(r, 'opp_pts') : raw(r, c[0]);
+      if (c[2] === 'int') return v;
+      return state.unit === 'total' ? v : div(v, r[ci.games]);
+    }
+    function show(v, c) {
+      if (v == null || isNaN(v)) return '–';
+      if (c[2] === 'int') return String(v);
+      if (c[2] === 'signed') return state.unit === 'total' ? signed(v, 0) : signed(v);
+      if (c[2] === 'count' && state.unit === 'total') return Math.round(v).toLocaleString();
+      return fmt(v);
+    }
+    const cols = [{ h: 'Team', text: true, v: function (r) { return r[1]; },
+      f: function (r) { return el('a', { href: 'team.html?t=' + r[0] }, r[1]); } }].concat(COLS.map(function (c) {
+      return { h: c[1], tip: c[3], num: true, v: function (r) { const x = value(r, c); return isNaN(x) ? null : x; },
+        f: function (r) { return show(value(r, c), c); } };
+    }));
+    function rows() {
+      const c = conf.value, q = name.value.trim().toLowerCase();
+      return D.rows.filter(function (r) { return (!c || D.confs[r[2]] === c) && (!q || r[1].toLowerCase().indexOf(q) >= 0); });
+    }
+    let tbl = null;
+    function run() {
+      const c = conf.value, q = name.value.trim().toLowerCase();
+      document.querySelectorAll('#team-table tbody tr').forEach(function (tr) {
+        tr.hidden = (c && tr.getAttribute('data-conf') !== c) || (q && tr.cells[1].textContent.toLowerCase().indexOf(q) < 0);
+      });
+      if (tbl) tbl.redraw(rows());
+    }
+    function setView() {
+      const basic = state.view === 'basic';
+      $('basic-wrap').hidden = !basic; $('ratings-wrap').hidden = basic;
+      $('side-seg').hidden = $('unit-seg').hidden = !basic;
+      if (basic && !tbl) tbl = table($('basic-table'), cols, rows(), { sort: 5 });
+    }
+    function seg(id, key) {
+      Array.prototype.forEach.call(document.querySelectorAll('#' + id + ' button'), function (b) {
+        b.addEventListener('click', function () {
+          state[key] = b.getAttribute('data-' + key);
+          Array.prototype.forEach.call(document.querySelectorAll('#' + id + ' button'), function (o) {
+            o.setAttribute('aria-pressed', String(o === b));
+          });
+          if (key === 'view') setView(); else if (tbl) tbl.redraw();
+        });
+      });
+    }
+    if (!D.rows.length) $('view-seg').hidden = true;
+    seg('view-seg', 'view'); seg('side-seg', 'side'); seg('unit-seg', 'unit');
+    conf.addEventListener('change', run); name.addEventListener('input', run);
   }
 
   // ------------------------------------------------------------------ team page
@@ -386,5 +592,6 @@
   }
 
   if ($('cb-players')) playersPage();
+  if ($('cb-teams')) teamsPage();
   if ($('cb-team')) teamPage();
 })();
