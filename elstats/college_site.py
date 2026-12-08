@@ -1,10 +1,10 @@
 """College basketball section of the site: ``site/college/``.
 
     site/college/index.html                    the latest season's standings
-    site/college/<season>/standings.html       every conference's table, conferences ordered by strength
+    site/college/<season>/standings.html       every conference's table, conferences ordered by strength; for seasons
+                                               with a rankings snapshot (college_rankings.py) also AP Top 25,
+                                               Coaches Poll and NET views (#ap, #usa, #net in the URL)
     site/college/<season>/teams.html           team stats: adjusted ratings, four factors, filter by conference
-    site/college/<season>/rankings.html        NET (ncaa.com), AP Top 25 and Coaches Poll (college_rankings.py);
-                                               only for seasons with a rankings snapshot
     site/college/<season>/players.html         player stats: sortable, filterable table (data/players.js)
     site/college/<season>/team.html?t=<id>     one team: ratings, roster, games and shot chart (data/teams/<id>.js);
                                                without ?t= a list of every team by conference
@@ -39,11 +39,8 @@ PHASE_LABEL = {"RS": "Reg. season", "CT": "Conf. tourney", "NCAA": "NCAA", "POST
 # --------------------------------------------------------------------------
 def tabs(active: str, up: str, season: str, latest: str) -> str:
     """College tab bar. ``up`` is the path to site/college/ ("" for its index, "../" for season pages)."""
-    items = [("Standings", f"{up}index.html" if season == latest else f"{up}{season}/standings.html")]
-    rs = rankings_season(season)
-    if rs:
-        items.append(("Rankings", f"{up}{rs}/rankings.html"))
-    items += [("Team stats", f"{up}{season}/teams.html"),
+    items = [("Standings", f"{up}index.html" if season == latest else f"{up}{season}/standings.html"),
+             ("Team stats", f"{up}{season}/teams.html"),
              ("Player stats", f"{up}{season}/players.html"),
              ("Teams", f"{up}{season}/team.html")]
     links = "".join(f'<a href="{h}"{' aria-current="page"' if t == active else ""}>{t}</a>' for t, h in items)
@@ -56,13 +53,6 @@ def tabs(active: str, up: str, season: str, latest: str) -> str:
 def has_rankings(season: str) -> bool:
     d = C.processed_dir(season)
     return (d / "net.parquet").exists() or (d / "polls.parquet").exists()
-
-
-def rankings_season(season: str) -> str | None:
-    """The season the Rankings tab opens: this one if it has rankings, else the latest that does."""
-    if has_rankings(season):
-        return season
-    return next((s for s in reversed(C.available_seasons()) if has_rankings(s)), None)
 
 
 def season_select(season: str, seasons: list[str], page: str, up: str) -> str:
@@ -96,6 +86,9 @@ def _signed(x, digits=1):
     return "–" if x is None or (isinstance(x, float) and np.isnan(x)) else f"{x:+.{digits}f}".replace("-", "−")
 
 
+RANK_FOOT = (" Polls from ESPN; the NET from ncaa.com, both refreshed with the daily data run. Each run keeps the "
+             "latest version, so a finished season shows its final NET and last polls. Adj rank is this site's own "
+             "ranking by adjusted margin (see Team stats).")
 FOOT = ("Built from ESPN's college basketball box scores and play-by-play by <code>python -m elstats college sync</code>. "
         "Ratings are points per 100 possessions. Adjusted ratings account for the strength of each opponent and "
         "home court (games between Division I teams only); margin = adjusted offence − adjusted defence.")
@@ -137,20 +130,31 @@ def render_standings(season: str, seasons: list[str], up: str) -> str:
             f'<tbody>{"".join(rows)}</tbody></table></div></section>')
     n_games = len(C.load("games", season))
     sel = season_select(season, seasons, "standings.html", up if up else "")
+    views = ranking_views(season, ts, team_href)
+    seg = ""
+    if views:
+        seg = ('<div class="seg" role="group" aria-label="Standings view" id="rank-seg">'
+               '<button type="button" data-view="conf" aria-pressed="true">Conferences</button>'
+               + "".join(f'<button type="button" data-view="{k}" aria-pressed="false">{lbl}</button>'
+                         for k, lbl, _ in views) + "</div>")
     body = f"""
 {tabs("Standings", up=up, season=season, latest=latest)}
 <header class="page-head">
   <h1>College basketball {C.season_label(season)} standings</h1>
   <p class="meta">NCAA Division I men · {len(ts)} teams in {len(confs)} conferences · {n_games:,} games.
   Conference record is regular-season conference games; conferences are ordered by their teams' average
-  adjusted margin.</p>
+  adjusted margin.{" The switch shows the AP Top 25, the Coaches Poll and the NCAA NET instead." if views else ""}</p>
 </header>
 <main>
-<div class="controls">{sel}</div>
+<div class="controls">{sel}{seg}</div>
+<section data-view="conf">
 <nav class="toc" aria-label="Conferences">{toc}</nav>
 {"".join(blocks)}
+</section>
+{"".join(f'<section data-view="{k}" hidden>{h}</section>' for k, _, h in views)}
 </main>
-<footer><p>{FOOT}</p></footer>"""
+<footer><p>{FOOT}{RANK_FOOT if views else ""}</p></footer>
+{RANKINGS_JS if views else ""}"""
     return page(f"College basketball {C.season_label(season)} standings", body, depth=1 if up == "" else 2)
 
 
@@ -275,11 +279,11 @@ def _wl(x) -> str:
     return escape(str(x)).replace("-", "–") if isinstance(x, str) and x else "–"
 
 
-def _team_cell(code, name: str, info: dict) -> str:
+def _team_cell(code, name: str, info: dict, href: str = "team.html") -> str:
     r = info.get(code)
     if r is None:
         return f"<td>{escape(name)}</td>"
-    return (f'<td><a class="team-cell" href="team.html?t={escape(str(code))}">{logo(r)}'
+    return (f'<td><a class="team-cell" href="{href}?t={escape(str(code))}">{logo(r)}'
             f'{escape(r["short_name"] or r["name"])}</a></td>')
 
 
@@ -299,14 +303,14 @@ def _rank_or_dash(x) -> str:
     return "–" if x is None or pd.isna(x) else str(int(x))
 
 
-def poll_section(p: pd.DataFrame, info: dict, net_rank: dict) -> str:
+def poll_section(p: pd.DataFrame, info: dict, net_rank: dict, href: str = "team.html") -> str:
     ranked = p[p["status"] == "ranked"].sort_values("rank")
     rows = []
     for r in ranked.to_dict("records"):
         t = info.get(r["team_code"], {})
         rec = r.get("record") or (f'{int(t["wins"])}-{int(t["losses"])}' if t else None)
         fpv = f' <span class="muted">({r["first_place"]})</span>' if r["first_place"] else ""
-        rows.append(f'<tr><td class="num">{r["rank"]}</td>{_team_cell(r["team_code"], r["team_name"], info)}'
+        rows.append(f'<tr><td class="num">{r["rank"]}</td>{_team_cell(r["team_code"], r["team_name"], info, href)}'
                     f'<td class="num">{_wl(rec)}</td><td class="num">{r["points"]:,.0f}{fpv}</td>'
                     f'<td class="num">{_rank_or_dash(r["prev"])}</td>{_change(r["rank"], r["prev"])}'
                     f'<td class="num">{_rank_or_dash(net_rank.get(r["team_code"]))}</td>'
@@ -341,14 +345,14 @@ NET_SHOW = [("q1", "Quad 1", "Wins and losses against Quad 1 opponents: home vs 
             ("non_d1", "Non-D1", "Record against teams outside Division I (not counted in the NET)")]
 
 
-def net_section(net: pd.DataFrame, info: dict, ap_rank: dict) -> str:
+def net_section(net: pd.DataFrame, info: dict, ap_rank: dict, href: str = "team.html") -> str:
     rows = []
     for r in net.sort_values("rank").to_dict("records"):
         code = r["team_code"]
         t = info.get(code, {})
         cells = "".join(f'<td class="num{" q1" if c == "q1" else ""}">{_wl(r[c])}</td>' for c, _, _ in NET_SHOW)
         rows.append(f'<tr data-conf="{escape(r["conf"])}" data-name="{escape(r["school"].lower())}">'
-                    f'<td class="num">{r["rank"]}</td>{_team_cell(code, r["school"], info)}'
+                    f'<td class="num">{r["rank"]}</td>{_team_cell(code, r["school"], info, href)}'
                     f'<td>{escape(r["conf"])}</td><td class="num">{_wl(r["record"])}</td>'
                     f'<td class="num">{_rank_or_dash(r["prev"])}</td>{_change(r["rank"], r["prev"]) if pd.notna(r["prev"]) else "<td></td>"}'
                     f'{cells}<td class="num">{_rank_or_dash(ap_rank.get(code))}</td>'
@@ -374,6 +378,7 @@ def net_section(net: pd.DataFrame, info: dict, ap_rank: dict) -> str:
 RANKINGS_JS = """<script>
 (function () {
   var seg = document.getElementById('rank-seg');
+  if (!seg) return;
   function show(v) {
     seg.querySelectorAll('button').forEach(function (b) { b.setAttribute('aria-pressed', b.dataset.view === v); });
     document.querySelectorAll('section[data-view]').forEach(function (s) { s.hidden = s.dataset.view !== v; });
@@ -383,6 +388,8 @@ RANKINGS_JS = """<script>
     show(b.dataset.view); history.replaceState(null, '', '#' + b.dataset.view);
   });
   var first = seg.querySelector('button').dataset.view, want = location.hash.slice(1);
+  var pick = document.getElementById('season-pick');  // keep the view when switching season
+  if (pick) pick.onchange = function () { location.href = this.value + location.hash; };
   show(seg.querySelector('button[data-view="' + want + '"]') ? want : first);
   var conf = document.getElementById('net-conf'), name = document.getElementById('net-name');
   function filter() {
@@ -397,45 +404,22 @@ RANKINGS_JS = """<script>
 </script>"""
 
 
-def render_rankings(season: str, seasons: list[str]) -> str:
+def ranking_views(season: str, ts: pd.DataFrame, href: str) -> list[tuple[str, str, str]]:
+    """(key, button label, section html) for each ranking the season has: AP Top 25, Coaches Poll, NET."""
     net, polls = CR.load(season, "net"), CR.load(season, "polls")
-    ts = C.load("team_season", season)
     info = {r["team_code"]: r for r in ts.to_dict("records")}
     net_rank = dict(zip(net["team_code"], net["rank"])) if net is not None else {}
-    ap_rank = {}
+    ap_rank, views = {}, []
     if polls is not None:
         ap = polls[(polls["poll"] == "ap") & (polls["status"] == "ranked")]
         ap_rank = dict(zip(ap["team_code"], ap["rank"]))
-    views = []  # (key, label, html)
-    if polls is not None:
-        for key in ("ap", "usa"):
+        for key, label in (("ap", "AP Top 25"), ("usa", "Coaches Poll")):
             p = polls[polls["poll"] == key]
             if len(p):
-                views.append((key, "AP Top 25" if key == "ap" else "Coaches Poll", poll_section(p, info, net_rank)))
+                views.append((key, label, poll_section(p, info, net_rank, href)))
     if net is not None:
-        views.append(("net", "NET", net_section(net, info, ap_rank)))
-    seg = "".join(f'<button type="button" data-view="{k}" aria-pressed="false">{lbl}</button>' for k, lbl, _ in views)
-    sections = "".join(f'<section data-view="{k}">{h}</section>' for k, _, h in views)
-    with_rk = [s for s in seasons if has_rankings(s)]
-    sel = season_select(season, with_rk, "rankings.html", "../") if len(with_rk) > 1 else ""
-    body = f"""
-{tabs("Rankings", up="../", season=season, latest=seasons[-1])}
-<header class="page-head">
-  <h1>College basketball {C.season_label(season)} rankings</h1>
-  <p class="meta">NCAA Division I men. The AP Top 25 and the Coaches Poll come out every Monday; the NET is
-  updated every day of the season. Click a column to sort.</p>
-</header>
-<main id="cb-rankings">
-<div class="controls">{sel}
-  <div class="seg" role="group" aria-label="Ranking" id="rank-seg">{seg}</div>
-</div>
-{sections}
-</main>
-<footer><p>Polls from ESPN; the NET from ncaa.com, refreshed with the daily data run. Each run keeps the latest
-version, so a finished season shows its final NET and last polls. Adj rank is this site's own ranking by adjusted
-margin (see Team stats).</p></footer>
-{RANKINGS_JS}"""
-    return page(f"College basketball {C.season_label(season)} rankings", body, depth=2)
+        views.append(("net", "NET", net_section(net, info, ap_rank, href)))
+    return views
 
 
 # --------------------------------------------------------------------------
@@ -720,8 +704,8 @@ def build(seasons: list[str] | None = None, site_dir: Path | None = None) -> lis
         ts = C.load("team_season", season)
         pages = {"standings.html": render_standings(season, on_disk, up="../"),
                  "teams.html": render_teams(season, on_disk)}
-        if has_rankings(season):
-            pages["rankings.html"] = render_rankings(season, on_disk)
+        if (out / "rankings.html").exists():  # the rankings are views of the standings page now
+            (out / "rankings.html").unlink()
         pdata = players_data(season)
         blob = "window.CB_PLAYERS = " + json.dumps(pdata, separators=(",", ":")).replace("</", "<\\/") + ";\n"
         R.write_data_script("college-" + season, "players", out / "data" / "players.js", blob)
