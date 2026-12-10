@@ -38,8 +38,10 @@
 
   // ---------------------------------------------------------------- aggregation
   function filtered() {
+    const lo = rounds.lo, hi = rounds.hi;
     let rows = D.rows.filter(function (r) {
-      return (state.phase < 0 || r[C.phase] === state.phase) && (state.team < 0 || r[C.t] === state.team);
+      return (state.phase < 0 || r[C.phase] === state.phase) && (state.team < 0 || r[C.t] === state.team) &&
+        r[C.round] >= lo && r[C.round] <= hi;
     });
     const s = state.split;
     if (s === 'home') rows = rows.filter(function (r) { return r[C.home] === 1; });
@@ -448,6 +450,7 @@
     const bits = [D.label];
     if (state.phase >= 0 && D.phases.length > 1) bits.push(D.phases[state.phase][1]);
     if (state.team >= 0) bits.push(D.teams[state.team][1]);
+    if (!rounds.full()) bits.push(rounds.text());
     const split = $('f-split');
     if (state.split !== 'all') bits.push(split.options[split.selectedIndex].text);
     bits.push((state.games === null ? defaultGames() : state.games) + '+ games');
@@ -473,7 +476,18 @@
     $('f-games').value = '0'; $('f-mins').value = '0';
   }
   const reset = function () { state.shown = PAGE; render(); };
-  $('f-phase').addEventListener('change', function (e) { state.phase = +e.target.value; reset(); });
+  // the rounds slider spans the rounds played in the picked phase (round numbers run on through the playoffs)
+  const rounds = window.ELRange($('f-rounds'), reset);
+  function roundBounds() {
+    let a = Infinity, b = -Infinity;
+    D.rows.forEach(function (r) {
+      if (state.phase < 0 || r[C.phase] === state.phase) { a = Math.min(a, r[C.round]); b = Math.max(b, r[C.round]); }
+    });
+    if (a > b) a = b = 0;
+    rounds.bounds(a, b);
+  }
+  roundBounds();
+  $('f-phase').addEventListener('change', function (e) { state.phase = +e.target.value; roundBounds(); reset(); });
   $('f-team').addEventListener('change', function (e) { state.team = e.target.value === '' ? -1 : +e.target.value; reset(); });
   $('f-split').addEventListener('change', function (e) { state.split = e.target.value; reset(); });
   $('f-games').addEventListener('input', function (e) { state.games = e.target.value === '' ? null : Math.max(0, +e.target.value); reset(); });
