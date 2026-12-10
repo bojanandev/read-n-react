@@ -85,6 +85,7 @@ def render_teams(season: str, seasons: list[str]) -> str:
       <option value="won">Wins</option><option value="lost">Losses</option>
       <option value="last5">Last 5</option><option value="last10">Last 10</option></select></label>
   </div>
+  <div class="controls"><div id="f-rounds" role="group" aria-label="Rounds" hidden></div></div>
   </details>
   <div class="controls">
     <div class="seg" role="group" aria-label="Table view">
@@ -126,7 +127,7 @@ def render_teams(season: str, seasons: list[str]) -> str:
     <summary>Show or hide teams</summary>
     <div class="chips" id="team-chips"></div>
   </details>
-  <p class="muted">Charts follow the phase and games filters above.</p>
+  <p class="muted">Charts follow the phase, rounds and games filters above.</p>
 </section>
 <noscript><p>This page needs JavaScript to build its tables and charts.</p></noscript>
 </main>
