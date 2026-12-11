@@ -134,6 +134,24 @@ select { max-width: 100%; }
 input[type="number"], input[type="search"] { font: inherit; font-size: 0.88rem; color: var(--ink); background: var(--bg);
   border: 1px solid var(--line); border-radius: 8px; padding: 5px 9px; }
 input[type="number"] { width: 5.5em; } input[type="search"] { width: 12em; }
+.range { display: inline-flex; align-items: center; gap: 8px; color: var(--ink-2); }
+.range-val { color: var(--ink); font-variant-numeric: tabular-nums; min-width: 3.6em; }
+.range-track { position: relative; display: inline-block; width: min(280px, 52vw); height: 24px; }
+.range-track::before { content: ""; position: absolute; left: 8px; right: 8px; top: 10px; height: 4px;
+  border-radius: 2px; background: var(--line); }
+.range-fill { position: absolute; top: 10px; height: 4px; border-radius: 2px; background: var(--accent); }
+.range-track input { position: absolute; inset: 0; width: 100%; height: 24px; margin: 0; background: none;
+  pointer-events: none; -webkit-appearance: none; appearance: none; z-index: 2; }
+.range-track input::-webkit-slider-runnable-track { background: none; height: 24px; }
+.range-track input::-moz-range-track { background: none; }
+.range-track input::-webkit-slider-thumb { pointer-events: auto; -webkit-appearance: none; appearance: none;
+  width: 16px; height: 16px; margin-top: 4px; border-radius: 50%; background: var(--accent); border: 2px solid var(--bg);
+  box-shadow: 0 0 0 1px var(--accent); cursor: pointer; }
+.range-track input::-moz-range-thumb { pointer-events: auto; width: 12px; height: 12px; border-radius: 50%;
+  background: var(--accent); border: 2px solid var(--bg); box-shadow: 0 0 0 1px var(--accent); cursor: pointer; }
+.range-track input:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 3px var(--accent); }
+.range-track input:focus-visible::-moz-range-thumb { box-shadow: 0 0 0 3px var(--accent); }
+.range-track input:focus { outline: none; }
 svg.chart .hbar { fill: var(--accent); }
 
 .court-fig { max-width: 720px; margin: 8px 0; }
@@ -220,12 +238,7 @@ svg.chart .halo { paint-order: stroke; stroke: var(--bg); stroke-width: 3px; }
 .tcard-logo { width: 28px; height: 28px; object-fit: contain; flex: none; border-radius: 6px; }
 .row-logo { width: 20px; height: 20px; object-fit: contain; flex: none; border-radius: 4px; }
 .team-cell { display: inline-flex; align-items: center; gap: 6px; }
-/* college rankings (college_site.render_rankings) */
-.rk-up { color: var(--win-ink); } .rk-down { color: var(--loss-ink); }
-.rk-new { color: var(--accent); font-weight: 600; font-size: 0.85em; }
-#net-table td.q1 { font-weight: 600; }
-.poll-notes { font-size: 0.92rem; color: var(--ink-2); max-width: 80ch; }
-.poll-notes strong { color: var(--ink); }
+.team-link { color: inherit; text-decoration: none; } .team-link:hover { color: var(--accent); text-decoration: underline; }
 /* college basketball team pages (college_site.py) */
 .team-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 4px 20px; }
 .team-grid h3 { margin: 18px 0 4px; font-size: 0.95rem; }

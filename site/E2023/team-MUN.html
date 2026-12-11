@@ -5,8 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Bayern player stats · EuroLeague 2023-24</title>
 <script>try{var t=localStorage.getItem('elstats-theme');if(t==='light'||t==='dark')document.documentElement.setAttribute('data-theme',t)}catch(e){}</script>
-<link rel="stylesheet" href="../assets/site.css?v=d14ab47bda">
-<script defer src="../assets/site.js?v=d14ab47bda"></script>
+<link rel="stylesheet" href="../assets/site.css?v=3c7d20b08f">
+<script defer src="../assets/site.js?v=3c7d20b08f"></script>
 </head>
 <body>
 
@@ -32,6 +32,7 @@
       <option value="won">Wins</option><option value="lost">Losses</option>
       <option value="last5">Last 5</option><option value="last10">Last 10</option></select></label>
   </div>
+  <div class="controls"><div id="f-rounds" role="group" aria-label="Rounds" hidden></div></div>
   <div class="controls">
     <label>Min. games <input type="number" id="f-games" min="0" step="1" inputmode="numeric"></label>
     <label>Min. minutes per game <input type="number" id="f-mins" min="0" step="1" value="10" inputmode="numeric"></label>
@@ -95,8 +96,8 @@
   selected games. Built from the official EuroLeague box scores by <code>python -m elstats refresh</code>.</p>
 </footer>
 <script defer src="data/players.js?v=bb589dfdce"></script>
-<script defer src="../assets/players.js?v=d14ab47bda"></script>
-<script defer src="../assets/playercard.js?v=d14ab47bda"></script>
+<script defer src="../assets/players.js?v=3c7d20b08f"></script>
+<script defer src="../assets/playercard.js?v=3c7d20b08f"></script>
 <div id="tip" role="tooltip" hidden></div>
 </body>
 </html>

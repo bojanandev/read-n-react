@@ -16,7 +16,10 @@
 
   // ---------------------------------------------------------------- aggregation
   function filtered() {
-    let rows = D.rows.filter(function (r) { return state.phase === 'all' || r[C.phase] === state.phase; });
+    const lo = rounds.lo, hi = rounds.hi;
+    let rows = D.rows.filter(function (r) {
+      return (state.phase === 'all' || r[C.phase] === state.phase) && r[C.round] >= lo && r[C.round] <= hi;
+    });
     const s = state.split;
     if (s === 'home') rows = rows.filter(function (r) { return r[C.home] === 1; });
     if (s === 'away') rows = rows.filter(function (r) { return r[C.home] === 0; });
@@ -196,7 +199,9 @@
       const S = get(agg.teams[code]);
       const tr = body.insertRow();
       tr.insertCell().textContent = i + 1; tr.cells[0].className = 'num muted';
-      const name = tr.insertCell(); name.textContent = short(code); name.title = (D.teams[code] || {}).name || code;
+      const name = tr.insertCell(); name.title = (D.teams[code] || {}).name || code;
+      const link = name.appendChild(document.createElement('a'));  // the team's own page (clubs.py)
+      link.className = 'team-link'; link.href = 'team-' + encodeURIComponent(code) + '.html'; link.textContent = short(code);
       const line = [short(code)];
       cols.forEach(function (c) { const td = tr.insertCell(); td.className = 'num'; td.textContent = cell(S, c, false, agg.n); line.push(td.textContent); });
       csv.push(line);
@@ -423,13 +428,25 @@
     const bits = [D.label];
     const ph = $('f-phase'), split = $('f-split');
     if (D.phases.length > 1 && ph.selectedIndex >= 0) bits.push(ph.options[ph.selectedIndex].text);
+    if (!rounds.full()) bits.push(rounds.text());
     bits.push(split.options[split.selectedIndex].text);
     $('filter-summary').textContent = '· ' + bits.join(' · ');
   }
 
   options($('f-phase'), (D.phases.length > 1 ? [['all', 'All phases']] : []).concat(D.phases), state.phase);
   if (state.phase === 'all' && D.phases.length === 1) state.phase = D.phases[0][0];
-  $('f-phase').addEventListener('change', function (e) { state.phase = e.target.value; render(); });
+  // the rounds slider spans the rounds played in the picked phase (round numbers run on through the playoffs)
+  const rounds = window.ELRange($('f-rounds'), render);
+  function roundBounds() {
+    let a = Infinity, b = -Infinity;
+    D.rows.forEach(function (r) {
+      if (state.phase === 'all' || r[C.phase] === state.phase) { a = Math.min(a, r[C.round]); b = Math.max(b, r[C.round]); }
+    });
+    if (a > b) a = b = 0;
+    rounds.bounds(a, b);
+  }
+  roundBounds();
+  $('f-phase').addEventListener('change', function (e) { state.phase = e.target.value; roundBounds(); render(); });
   $('f-split').addEventListener('change', function (e) { state.split = e.target.value; render(); });
   $('season-pick').addEventListener('change', function (e) { window.location.href = e.target.value; });
   function seg(attr, key) {

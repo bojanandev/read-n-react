@@ -321,6 +321,24 @@ select { max-width: 100%; }
 input[type="number"], input[type="search"] { font: inherit; font-size: 0.88rem; color: var(--ink); background: var(--bg);
   border: 1px solid var(--line); border-radius: 8px; padding: 5px 9px; }
 input[type="number"] { width: 5.5em; } input[type="search"] { width: 12em; }
+.range { display: inline-flex; align-items: center; gap: 8px; color: var(--ink-2); }
+.range-val { color: var(--ink); font-variant-numeric: tabular-nums; min-width: 3.6em; }
+.range-track { position: relative; display: inline-block; width: min(280px, 52vw); height: 24px; }
+.range-track::before { content: ""; position: absolute; left: 8px; right: 8px; top: 10px; height: 4px;
+  border-radius: 2px; background: var(--line); }
+.range-fill { position: absolute; top: 10px; height: 4px; border-radius: 2px; background: var(--accent); }
+.range-track input { position: absolute; inset: 0; width: 100%; height: 24px; margin: 0; background: none;
+  pointer-events: none; -webkit-appearance: none; appearance: none; z-index: 2; }
+.range-track input::-webkit-slider-runnable-track { background: none; height: 24px; }
+.range-track input::-moz-range-track { background: none; }
+.range-track input::-webkit-slider-thumb { pointer-events: auto; -webkit-appearance: none; appearance: none;
+  width: 16px; height: 16px; margin-top: 4px; border-radius: 50%; background: var(--accent); border: 2px solid var(--bg);
+  box-shadow: 0 0 0 1px var(--accent); cursor: pointer; }
+.range-track input::-moz-range-thumb { pointer-events: auto; width: 12px; height: 12px; border-radius: 50%;
+  background: var(--accent); border: 2px solid var(--bg); box-shadow: 0 0 0 1px var(--accent); cursor: pointer; }
+.range-track input:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 3px var(--accent); }
+.range-track input:focus-visible::-moz-range-thumb { box-shadow: 0 0 0 3px var(--accent); }
+.range-track input:focus { outline: none; }
 svg.chart .hbar { fill: var(--accent); }
 
 .court-fig { max-width: 720px; margin: 8px 0; }
@@ -413,6 +431,7 @@ svg.chart .halo { paint-order: stroke; stroke: var(--bg); stroke-width: 3px; }
 #net-table td.q1 { font-weight: 600; }
 .poll-notes { font-size: 0.92rem; color: var(--ink-2); max-width: 80ch; }
 .poll-notes strong { color: var(--ink); }
+.team-link { color: inherit; text-decoration: none; } .team-link:hover { color: var(--accent); text-decoration: underline; }
 /* college basketball team pages (college_site.py) */
 .team-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 4px 20px; }
 .team-grid h3 { margin: 18px 0 4px; font-size: 0.95rem; }
@@ -819,4 +838,44 @@ JS = """\
   tabs.addEventListener('scroll', fit, { passive: true });
   window.addEventListener('resize', fit);
 })();
+
+// Two-handle range slider (the rounds filter on the team and player stats pages):
+// ELRange(box, onChange, fmt) fills the box; .bounds(min, max) sets the ends and selects them all,
+// .lo / .hi give the picked range, .full() says whether it covers every value.
+window.ELRange = function (box, onChange, fmt) {
+  fmt = fmt || String;
+  box.classList.add('range');
+  box.innerHTML = '<span class="range-name">Rounds</span><span class="range-val"></span>' +
+    '<span class="range-track"><span class="range-fill"></span>' +
+    '<input type="range" step="1" aria-label="From round"><input type="range" step="1" aria-label="To round"></span>';
+  const val = box.querySelector('.range-val'), fill = box.querySelector('.range-fill');
+  const ins = box.querySelectorAll('input'), lo = ins[0], hi = ins[1];
+  const R = { min: 1, max: 1, lo: 1, hi: 1 };
+  function draw() {
+    const span = R.max - R.min || 1;
+    fill.style.left = 'calc(8px + ' + (R.lo - R.min) / span + ' * (100% - 16px))';
+    fill.style.right = 'calc(8px + ' + (R.max - R.hi) / span + ' * (100% - 16px))';
+    val.textContent = R.lo === R.hi ? fmt(R.lo) : fmt(R.lo) + '–' + fmt(R.hi);
+    lo.style.zIndex = R.lo > R.min + (R.max - R.min) / 2 ? 3 : 1;  // the low thumb stays reachable at the far end
+    lo.setAttribute('aria-valuetext', 'Round ' + fmt(R.lo));
+    hi.setAttribute('aria-valuetext', 'Round ' + fmt(R.hi));
+  }
+  function pick(e) {
+    let a = +lo.value, b = +hi.value;
+    if (a > b) { if (e.target === lo) a = b; else b = a; lo.value = a; hi.value = b; }
+    if (a === R.lo && b === R.hi) return;
+    R.lo = a; R.hi = b; draw(); onChange();
+  }
+  lo.addEventListener('input', pick); hi.addEventListener('input', pick);
+  R.bounds = function (min, max) {
+    R.min = R.lo = min; R.max = R.hi = max;
+    [lo, hi].forEach(function (i) { i.min = min; i.max = max; });
+    lo.value = min; hi.value = max;
+    box.hidden = max <= min;  // nothing to pick from a single round
+    draw();
+  };
+  R.full = function () { return R.lo === R.min && R.hi === R.max; };
+  R.text = function () { return 'Rounds ' + val.textContent; };
+  return R;
+};
 """
