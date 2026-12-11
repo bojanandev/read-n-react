@@ -67,18 +67,24 @@ def club_table(season: str) -> list[dict]:
     for r in rows:
         if r[C["phase"]] != "RS":
             continue
-        t = tot.setdefault(r[C["team"]], {"poss": 0.0, "pts": 0, "o_pts": 0, "min": 0.0})
+        t = tot.setdefault(r[C["team"]], {"poss": 0.0, "pts": 0, "o_pts": 0, "min": 0.0,
+                                                "oreb": 0, "dreb": 0, "o_oreb": 0, "o_dreb": 0})
         t["poss"] += r[C["poss"]] or 0
         t["pts"] += r[C["pts"]]
         t["o_pts"] += r[C["o_pts"]]
         t["min"] += r[C["min"]]
+        for k in ("oreb", "dreb", "o_oreb", "o_dreb"):
+            t[k] += r[C[k]] or 0
     for t in tot.values():
         p = t["poss"]
         t["ortg"] = 100 * t["pts"] / p if p else float("nan")
         t["drtg"] = 100 * t["o_pts"] / p if p else float("nan")
         t["net"] = t["ortg"] - t["drtg"]
         t["pace"] = 40 * p / t["min"] if t["min"] else float("nan")
-    for key, best_high in (("ortg", True), ("drtg", False), ("net", True), ("pace", True)):
+        o, d = t["oreb"] + t["o_dreb"], t["dreb"] + t["o_oreb"]
+        t["orebp"] = 100 * t["oreb"] / o if o else float("nan")  # share of own misses rebounded
+        t["drebp"] = 100 * t["dreb"] / d if d else float("nan")  # share of opponents' misses rebounded
+    for key, best_high in (("ortg", True), ("drtg", False), ("net", True), ("pace", True), ("orebp", True), ("drebp", True)):
         order = sorted(tot, key=lambda c: tot[c][key], reverse=best_high)
         for i, c in enumerate(order):
             tot[c][f"{key}_rank"] = i + 1
@@ -123,10 +129,22 @@ def _rank(label: str, value: float, rank: int | None, n: int, sign: bool = False
             f'<span class="rk-num">{r}</span><span class="rk-val">{v}</span></div>')
 
 
+def _box(label: str, big: str, sub: str) -> str:
+    """A desktop-only box with no rank colour."""
+    return (f'<div class="rk extra"><span class="rk-label">{label}</span>'
+            f'<span class="rk-num">{big}</span><span class="rk-val">{sub}</span></div>')
+
+
 def _ranks(t: dict, n: int) -> str:
-    return ('<div class="ranks">' + _rank("Offense", t.get("ortg", float("nan")), t.get("ortg_rank"), n)
-            + _rank("Defense", t.get("drtg", float("nan")), t.get("drtg_rank"), n)
-            + _rank("Net", t.get("net", float("nan")), t.get("net_rank"), n, sign=True) + "</div>")
+    """Offense, Defense and Net on every screen; on desktop the row goes on with rebounding and pace."""
+    nan = float("nan")
+    extra = (_rank("OREB%", t.get("orebp", nan), t.get("orebp_rank"), n).replace('class="rk', 'class="rk extra', 1)
+             + _rank("DREB%", t.get("drebp", nan), t.get("drebp_rank"), n).replace('class="rk', 'class="rk extra', 1)
+             + _box("Pace", f'#{t["pace_rank"]}' if t.get("pace_rank") else "–", R.num(t.get("pace", nan), 1))  # fast isn't good or bad
+             )
+    return ('<div class="ranks">' + _rank("Offense", t.get("ortg", nan), t.get("ortg_rank"), n)
+            + _rank("Defense", t.get("drtg", nan), t.get("drtg_rank"), n)
+            + _rank("Net", t.get("net", nan), t.get("net_rank"), n, sign=True) + extra + "</div>")
 
 
 def team_cards(season: str, prefix: str = "") -> str:
