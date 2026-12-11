@@ -52,6 +52,7 @@ def standings_data(season: str) -> dict:
 def render_standings(season: str, seasons: list[str], up: str = "../") -> str:
     """``up`` is the path to the site root: "../" for site/<season>/, "" for the home page."""
     data = standings_data(season)
+    data["base"] = f"{up}{season}/"  # team pages sit in site/<season>/, also when this page is the home page
     blob = json.dumps(data, separators=(",", ":")).replace("</", "<\\/")
     done = sorted({r[0] for r in data["table"]})
     opts = "".join(f'<option value="{up}{s}/standings.html"{" selected" if s == season else ""}>'
