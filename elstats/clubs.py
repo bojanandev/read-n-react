@@ -116,7 +116,7 @@ def _form(form: str | None) -> str:
 
 
 def _rank(label: str, value: float, rank: int | None, n: int, sign: bool = False) -> str:
-    cls = "" if rank is None else "good" if rank <= 4 else "bad" if rank > n - 4 else ""
+    cls = "" if rank is None else "good" if rank <= 5 else "bad" if rank > n - 5 else ""
     v = R.num(value, 1, sign=sign)
     r = f"#{rank}" if rank else "–"
     return (f'<div class="rk {cls}"><span class="rk-label">{label}</span>'
@@ -146,7 +146,7 @@ def team_cards(season: str, prefix: str = "") -> str:
             f'{_ranks(t, n)}<div class="tcard-foot">{_form(t.get("form"))}</div></a>')
     return f"""<div class="legend"><span><i class="sw zone-po"></i>Playoffs (1–{R.DIRECT_PLAYOFF})</span>
   <span><i class="sw zone-pi"></i>Play-in ({R.DIRECT_PLAYOFF + 1}–{R.PLAY_IN})</span>
-  <span><i class="sw good"></i>Top 4</span><span><i class="sw bad"></i>Bottom 4</span></div>
+  <span><i class="sw good"></i>Top 5</span><span><i class="sw bad"></i>Bottom 5</span></div>
 <div class="cards team-cards">{''.join(cards)}</div>
 <p class="muted">Pick a team for its player stats, shot chart and lineups.</p>"""
 

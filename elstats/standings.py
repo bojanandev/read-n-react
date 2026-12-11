@@ -71,7 +71,7 @@ def render_standings(season: str, seasons: list[str], up: str = "../") -> str:
 <div class="controls">
   <label>Season <select id="season-pick">{opts}</select></label>
   <div class="seg" role="group" aria-label="Standings view">
-    <button type="button" data-mode="teams" aria-pressed="true">Teams</button>
+    <button type="button" data-mode="teams" aria-pressed="true">Basic</button>
     <button type="button" data-mode="detailed" aria-pressed="false">Detailed</button>
   </div>
 </div>
