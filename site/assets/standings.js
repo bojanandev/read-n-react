@@ -7,9 +7,11 @@
   const $ = function (id) { return document.getElementById(id); };
   const short = function (t) { return (D.teams[t] || {}).short || t; };
   // the team's name with its crest in front: both theme versions when the club has a dark one (see site.css)
+  // links to the team's own page (clubs.py writes team-<CODE>.html beside this page)
   function teamCell(t) {
-    const span = document.createElement('span');
-    span.className = 'team-cell';
+    const span = document.createElement('a');
+    span.className = 'team-cell team-link';
+    span.href = 'team-' + encodeURIComponent(t) + '.html';
     const logo = (D.teams[t] || {}).logo || [];
     [[logo[0], logo[1] ? ' crest-light' : ''], [logo[1], ' crest-dark']].forEach(function (x) {
       if (!x[0]) return;
