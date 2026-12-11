@@ -265,3 +265,53 @@ window.ELRange = function (box, onChange, fmt) {
   R.text = function () { return 'Rounds ' + val.textContent; };
   return R;
 };
+// Tour video (assets/tour.mp4): opens by itself on the first visit to any page, with a Skip button;
+// the Tour button in the site bar plays it again. "Seen" is kept in localStorage.
+(function () {
+  const bar = document.querySelector('.site-bar');
+  const css = document.querySelector('link[href*="assets/site.css"]');
+  if (!bar || !css) return;
+  const base = css.href.replace(/site\.css.*$/, '');
+  const KEY = 'rnr-tour-seen';
+  let dlg, video, skip;
+  function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
+  function build() {
+    dlg = el('dialog', 'tour-dlg');
+    dlg.setAttribute('aria-labelledby', 'tour-title');
+    const head = el('div', 'tour-head');
+    const h = el('h2', null, 'Welcome to Read n React'); h.id = 'tour-title';
+    head.appendChild(h);
+    head.appendChild(el('p', null, 'A 3-minute tour of the site'));
+    video = el('video');
+    video.src = base + 'tour.mp4';
+    video.poster = base + 'tour.jpg';
+    video.controls = true; video.muted = true; video.playsInline = true; video.preload = 'metadata';
+    video.setAttribute('playsinline', '');
+    const foot = el('div', 'tour-foot');
+    skip = el('button', null, 'Skip'); skip.type = 'button';
+    foot.appendChild(skip);
+    dlg.appendChild(head); dlg.appendChild(video); dlg.appendChild(foot);
+    document.body.appendChild(dlg);
+    skip.addEventListener('click', function () { dlg.close(); });
+    video.addEventListener('ended', function () { skip.textContent = 'Start exploring'; });
+    dlg.addEventListener('close', function () { video.pause(); });
+    dlg.addEventListener('click', function (e) { if (e.target === dlg) dlg.close(); });  // click on the backdrop
+  }
+  function open() {
+    if (!dlg) build();
+    skip.textContent = 'Skip';
+    try { video.currentTime = 0; } catch (e) {}
+    dlg.showModal();
+    const p = video.play(); if (p && p.catch) p.catch(function () {});
+    skip.focus();
+    try { localStorage.setItem(KEY, '1'); } catch (e) {}
+  }
+  const btn = el('button', 'tour-btn');
+  btn.type = 'button'; btn.title = 'Watch the site tour'; btn.setAttribute('aria-label', 'Watch the site tour');
+  btn.innerHTML = '<svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><path d="M4 2.5v11l9-5.5z" fill="currentColor"/></svg><span class="tour-label">Tour</span>';
+  btn.addEventListener('click', open);
+  bar.insertBefore(btn, bar.querySelector('.search-btn') || bar.querySelector('.theme-switch'));
+  let seen = true;
+  try { seen = localStorage.getItem(KEY) === '1'; } catch (e) {}  // no storage: never pop up on its own
+  if (!seen && !navigator.webdriver) open();
+})();

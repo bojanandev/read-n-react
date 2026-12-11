@@ -426,3 +426,21 @@ dialog.search-dlg::backdrop { background: rgba(0,0,0,0.45); }
   h1 { font-size: 1.4rem; }
   th, td { padding: 5px 7px; }
 }
+/* tour video: shown once on the first visit, replayed with the Tour button (site.js) */
+.tour-btn { display: inline-flex; align-items: center; gap: 5px; font: inherit; font-size: 0.88rem; color: var(--ink-2);
+  background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 5px 9px; cursor: pointer; margin-left: auto; }
+.tour-btn:hover { color: var(--ink); border-color: var(--accent); }
+.tour-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.tour-btn + .search-btn { margin-left: 8px; }
+dialog.tour-dlg { width: min(960px, calc(100vw - 24px)); max-height: calc(100vh - 24px); padding: 0; border: 1px solid var(--line);
+  border-radius: 12px; background: var(--bg); color: var(--ink); box-shadow: 0 10px 40px rgba(0,0,0,0.35); overflow: auto; }
+dialog.tour-dlg::backdrop { background: rgba(0,0,0,0.6); }
+.tour-head { display: flex; align-items: baseline; gap: 12px; padding: 14px 18px 10px; }
+.tour-head h2 { margin: 0; padding: 0; border: 0; font-size: 1.15rem; }
+.tour-head p { margin: 0; color: var(--ink-2); font-size: 0.9rem; }
+.tour-dlg video { display: block; width: 100%; height: auto; max-height: calc(100vh - 150px); background: #000; }
+.tour-foot { display: flex; justify-content: flex-end; gap: 8px; padding: 10px 14px; }
+.tour-foot button { font: inherit; font-size: 0.92rem; border-radius: 8px; padding: 7px 16px; cursor: pointer;
+  border: 1px solid var(--accent); background: var(--accent); color: #fff; }
+@media (max-width: 900px) { .tour-btn { order: 1; margin-left: 0; padding: 6px 9px; } .tour-btn + .search-btn { margin-left: 4px; } }
+@media (max-width: 600px) { .tour-label { display: none; } .tour-head { flex-direction: column; gap: 2px; } }
