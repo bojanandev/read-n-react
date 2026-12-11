@@ -199,7 +199,9 @@
       const S = get(agg.teams[code]);
       const tr = body.insertRow();
       tr.insertCell().textContent = i + 1; tr.cells[0].className = 'num muted';
-      const name = tr.insertCell(); name.textContent = short(code); name.title = (D.teams[code] || {}).name || code;
+      const name = tr.insertCell(); name.title = (D.teams[code] || {}).name || code;
+      const link = name.appendChild(document.createElement('a'));  // the team's own page (clubs.py)
+      link.className = 'team-link'; link.href = 'team-' + encodeURIComponent(code) + '.html'; link.textContent = short(code);
       const line = [short(code)];
       cols.forEach(function (c) { const td = tr.insertCell(); td.className = 'num'; td.textContent = cell(S, c, false, agg.n); line.push(td.textContent); });
       csv.push(line);
