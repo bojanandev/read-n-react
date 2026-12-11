@@ -129,22 +129,16 @@ def _rank(label: str, value: float, rank: int | None, n: int, sign: bool = False
             f'<span class="rk-num">{r}</span><span class="rk-val">{v}</span></div>')
 
 
-def _box(label: str, big: str, sub: str) -> str:
-    """A desktop-only box with no rank colour."""
-    return (f'<div class="rk extra"><span class="rk-label">{label}</span>'
-            f'<span class="rk-num">{big}</span><span class="rk-val">{sub}</span></div>')
-
-
 def _ranks(t: dict, n: int) -> str:
-    """Offense, Defense and Net on every screen; on desktop the row goes on with rebounding and pace."""
+    """Offense, Defense and Net on every screen; on desktop the row goes on with pace and rebounding."""
     nan = float("nan")
-    extra = (_rank("OREB%", t.get("orebp", nan), t.get("orebp_rank"), n).replace('class="rk', 'class="rk extra', 1)
-             + _rank("DREB%", t.get("drebp", nan), t.get("drebp_rank"), n).replace('class="rk', 'class="rk extra', 1)
-             + _box("Pace", f'#{t["pace_rank"]}' if t.get("pace_rank") else "–", R.num(t.get("pace", nan), 1))  # fast isn't good or bad
-             )
+    def extra(label: str, key: str) -> str:
+        return _rank(label, t.get(key, nan), t.get(f"{key}_rank"), n).replace('class="rk', 'class="rk extra', 1)
+
     return ('<div class="ranks">' + _rank("Offense", t.get("ortg", nan), t.get("ortg_rank"), n)
             + _rank("Defense", t.get("drtg", nan), t.get("drtg_rank"), n)
-            + _rank("Net", t.get("net", nan), t.get("net_rank"), n, sign=True) + extra + "</div>")
+            + _rank("Net", t.get("net", nan), t.get("net_rank"), n, sign=True)
+            + extra("Pace", "pace") + extra("OREB%", "orebp") + extra("DREB%", "drebp") + "</div>")
 
 
 def team_cards(season: str, prefix: str = "") -> str:
